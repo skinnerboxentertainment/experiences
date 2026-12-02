@@ -30,15 +30,43 @@ export {
 export {
   ActionMap,
   Keyboard,
-  gamepadButton,
-  gamepadStick,
+  latestDevice,
   type AxisSource,
   type ButtonSource,
   type ButtonState,
+} from './actions.js';
+export {
+  Gamepads,
+  XBOX_BUTTONS,
+  classifyPad,
+  type GamepadsOptions,
+  type PadInfo,
+  type PadKind,
   type PadLike,
   type PadReader,
-} from './actions.js';
+  type XboxButton,
+} from './gamepad.js';
+export {
+  Options,
+  defineOptions,
+  type ChoiceSpec,
+  type OptionSchema,
+  type OptionSpec,
+  type OptionValue,
+  type OptionValueOf,
+  type OptionsConfig,
+  type RangeSpec,
+  type StorageLike,
+  type ToggleSpec,
+} from './options.js';
 export { DomSource, type DomSourceOptions } from './dom-source.js';
 export { harden } from './harden.js';
 export { InputSystem, type InputOptions } from './input.js';
-export { mountButtonView, mountDebugOverlay, mountJoystickView, type View } from './views.js';
+export {
+  mountButtonView,
+  mountDebugOverlay,
+  mountJoystickView,
+  mountOptionsPanel,
+  type OptionsPanel,
+  type View,
+} from './views.js';

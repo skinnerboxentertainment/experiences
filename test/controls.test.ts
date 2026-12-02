@@ -72,6 +72,20 @@ describe('Joystick', () => {
     expect(joystick.value).toEqual({ x: 0, y: 0 });
   });
 
+  it('applies a dead zone changed after construction', () => {
+    const { router, joystick } = stick();
+    joystick.deadZone = 0.8;
+    router.step(frame(0, raw('down', 1, 100, 400, 0), raw('move', 1, 130, 400, 16)));
+    expect(joystick.value).toEqual({ x: 0, y: 0 });
+  });
+
+  it('claims nothing while disabled', () => {
+    const { router, joystick } = stick();
+    joystick.enabled = false;
+    router.step(frame(0, raw('down', 1, 100, 400, 0)));
+    expect(joystick.active).toBe(false);
+  });
+
   it('measures from a fixed centre when one is given', () => {
     const router = new Router();
     const joystick = new Joystick({
@@ -101,6 +115,13 @@ describe('TouchButton', () => {
     expect(jump.down).toBe(false);
     router.step(frame(16, raw('down', 2, 720, 510, 16)));
     expect(jump.down).toBe(true);
+  });
+
+  it('claims nothing while disabled', () => {
+    const { router, jump } = button();
+    jump.enabled = false;
+    router.step(frame(0, raw('down', 1, 700, 500, 0)));
+    expect(jump.read()).toBe(false);
   });
 
   it('stays down until every finger lifts', () => {

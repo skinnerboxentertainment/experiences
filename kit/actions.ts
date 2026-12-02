@@ -1,4 +1,3 @@
-import { applyDeadZone } from './math.js';
 import type { Vec2 } from './types.js';
 
 export type ButtonSource = () => boolean;
@@ -90,13 +89,21 @@ export class ActionMap<B extends string = string, A extends string = string> {
 /** Tracks held keys by `KeyboardEvent.code` and releases them all when the window loses focus. */
 export class Keyboard {
   private readonly target: EventTarget;
+  private readonly now: () => number;
   private readonly held = new Set<string>();
+  private activeAt = Number.NEGATIVE_INFINITY;
 
-  constructor(target: EventTarget = window) {
+  constructor(target: EventTarget = window, now: () => number = () => performance.now()) {
     this.target = target;
+    this.now = now;
     target.addEventListener('keydown', this.onKeyDown);
     target.addEventListener('keyup', this.onKeyUp);
     target.addEventListener('blur', this.onBlur);
+  }
+
+  /** Time of the most recent key press. */
+  get lastActiveAt(): number {
+    return this.activeAt;
   }
 
   key(code: string): ButtonSource {
@@ -118,6 +125,7 @@ export class Keyboard {
 
   private readonly onKeyDown = (event: Event): void => {
     this.held.add((event as KeyboardEvent).code);
+    this.activeAt = this.now();
   };
 
   private readonly onKeyUp = (event: Event): void => {
@@ -129,36 +137,19 @@ export class Keyboard {
   };
 }
 
-/** The parts of a `Gamepad` this module reads. */
-export interface PadLike {
-  readonly connected: boolean;
-  readonly buttons: readonly { readonly pressed: boolean }[];
-  readonly axes: readonly number[];
-}
-
-export type PadReader = () => readonly (PadLike | null)[];
-
-const readPads: PadReader = () => navigator.getGamepads();
-
-function firstPad(read: PadReader): PadLike | null {
-  return read().find((pad) => pad?.connected) ?? null;
-}
-
-/** Button `index` on the first connected gamepad. */
-export function gamepadButton(index: number, read: PadReader = readPads): ButtonSource {
-  return () => firstPad(read)?.buttons[index]?.pressed ?? false;
-}
-
-/** A stick on the first connected gamepad; x is right, y is up. */
-export function gamepadStick(
-  side: 'left' | 'right',
-  deadZone = 0.15,
-  read: PadReader = readPads,
-): AxisSource {
-  const offset = side === 'left' ? 0 : 2;
-  return () => {
-    const pad = firstPad(read);
-    if (!pad) return { x: 0, y: 0 };
-    return applyDeadZone(pad.axes[offset] ?? 0, -(pad.axes[offset + 1] ?? 0), deadZone);
-  };
+/**
+ * Names the device with the latest activity time, or null if none has been used.
+ * Feed it `router.lastDownTime`, `keyboard.lastActiveAt` and `gamepads.lastActiveAt`
+ * to decide which controls and prompts to show.
+ */
+export function latestDevice<D extends string>(times: Readonly<Record<D, number>>): D | null {
+  let latest: D | null = null;
+  let latestTime = Number.NEGATIVE_INFINITY;
+  for (const device of Object.keys(times) as D[]) {
+    if (times[device] > latestTime) {
+      latest = device;
+      latestTime = times[device];
+    }
+  }
+  return latest;
 }

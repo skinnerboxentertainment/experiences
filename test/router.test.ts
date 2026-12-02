@@ -114,11 +114,13 @@ describe('Router', () => {
     expect(router2.activePointers()).toEqual([]);
   });
 
-  it('remembers the device kind of the latest pointer-down', () => {
+  it('remembers the device kind and time of the latest pointer-down', () => {
     const router = new Router();
     expect(router.lastKind).toBeNull();
-    router.step(frame(0, raw('down', 1, 5, 5, 0, 'pen')));
+    expect(router.lastDownTime).toBe(Number.NEGATIVE_INFINITY);
+    router.step(frame(0, raw('down', 1, 5, 5, 7, 'pen'), raw('move', 1, 6, 5, 9)));
     expect(router.lastKind).toBe('pen');
+    expect(router.lastDownTime).toBe(7);
   });
 
   it('tracks per-event deltas and start position', () => {

@@ -3,10 +3,8 @@ import {
   ActionMap,
   Keyboard,
   applyDeadZone,
-  gamepadButton,
-  gamepadStick,
+  latestDevice,
   toNdc,
-  type PadLike,
 } from '../kit/index.js';
 import { FakeTarget } from './helpers.js';
 
@@ -84,6 +82,18 @@ describe('Keyboard', () => {
     expect(move()).toEqual({ x: 0, y: 1 });
   });
 
+  it('records when a key was last pressed', () => {
+    const target = new FakeTarget();
+    let clock = 0;
+    const keyboard = new Keyboard(target.asEventTarget(), () => clock);
+    expect(keyboard.lastActiveAt).toBe(Number.NEGATIVE_INFINITY);
+    clock = 42;
+    target.emit('keydown', { code: 'KeyW' });
+    clock = 50;
+    target.emit('keyup', { code: 'KeyW' });
+    expect(keyboard.lastActiveAt).toBe(42);
+  });
+
   it('releases everything on blur and stops listening on dispose', () => {
     const target = new FakeTarget();
     const keyboard = new Keyboard(target.asEventTarget());
@@ -95,35 +105,6 @@ describe('Keyboard', () => {
 
     keyboard.dispose();
     expect(target.listenerCount()).toBe(0);
-  });
-});
-
-describe('gamepad sources', () => {
-  const pad: PadLike = {
-    connected: true,
-    buttons: [{ pressed: false }, { pressed: true }],
-    axes: [0.5, -1, 0.05, 0.05],
-  };
-
-  it('reads the first connected pad', () => {
-    const read = (): (PadLike | null)[] => [null, { ...pad, connected: false }, pad];
-    expect(gamepadButton(1, read)()).toBe(true);
-    expect(gamepadButton(0, read)()).toBe(false);
-    expect(gamepadButton(7, read)()).toBe(false);
-  });
-
-  it('flips stick y so that up is positive, and applies the dead zone', () => {
-    const read = (): PadLike[] => [pad];
-    const left = gamepadStick('left', 0, read)();
-    expect(left.x).toBeGreaterThan(0);
-    expect(left.y).toBeGreaterThan(0);
-    expect(Math.hypot(left.x, left.y)).toBeCloseTo(1);
-    expect(gamepadStick('right', 0.15, read)()).toEqual({ x: 0, y: 0 });
-  });
-
-  it('reads zero with no pad connected', () => {
-    expect(gamepadButton(0, () => [])()).toBe(false);
-    expect(gamepadStick('left', 0.15, () => [null])()).toEqual({ x: 0, y: 0 });
   });
 });
 
@@ -139,5 +120,18 @@ describe('math', () => {
     expect(toNdc(0, 0, view)).toEqual({ x: -1, y: 1 });
     expect(toNdc(800, 600, view)).toEqual({ x: 1, y: -1 });
     expect(toNdc(400, 300, view)).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('latestDevice', () => {
+  const never = Number.NEGATIVE_INFINITY;
+
+  it('is null until some device has been used', () => {
+    expect(latestDevice({ pointer: never, keyboard: never, gamepad: never })).toBeNull();
+  });
+
+  it('names the device with the most recent activity', () => {
+    expect(latestDevice({ pointer: 10, keyboard: never, gamepad: 30 })).toBe('gamepad');
+    expect(latestDevice({ pointer: 40, keyboard: 5, gamepad: 30 })).toBe('pointer');
   });
 });

@@ -31,7 +31,12 @@ Nothing else needs editing: the build and the gallery discover the new folder.
   in an experience. Register a `Joystick`, `TouchButton` or `GestureSurface` on the
   `InputSystem` router and read an `ActionMap`. `kit/README.md` documents the API.
 - **Phones first.** Assume a touchscreen in portrait or landscape, no keyboard and a
-  mobile connection. Bind keyboard and gamepad too, as extra sources on the same actions.
+  mobile connection. Bind keyboard and gamepad (`Gamepads`, Xbox button names) too, as
+  extra sources on the same actions.
+- **Tunable controls go through `Options`.** Sensitivity, inversion, handedness, dead
+  zone and control visibility are declared in an options schema and shown with
+  `mountOptionsPanel` behind a gear button, as `play/touch-demo/` does. No hard-coded
+  player preferences.
 - **Keep it light.** Cap `renderer.setPixelRatio` at 2. Put assets in the experience's
   own folder and keep them small; prefer generated geometry and colour to downloads.
 - **Experiences are independent.** One may import from `kit/` and from its own folder,

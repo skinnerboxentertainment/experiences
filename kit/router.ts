@@ -28,10 +28,16 @@ export class Router {
   private registrations: Registration[] = [];
   private readonly active = new Map<number, Entry>();
   private kind: PointerKind | null = null;
+  private downTime = Number.NEGATIVE_INFINITY;
 
   /** Device kind of the most recent pointer-down, for switching prompts or hiding touch UI. */
   get lastKind(): PointerKind | null {
     return this.kind;
+  }
+
+  /** Time of the most recent pointer-down. */
+  get lastDownTime(): number {
+    return this.downTime;
   }
 
   /**
@@ -102,6 +108,7 @@ export class Router {
       time: event.time,
     };
     this.kind = event.kind;
+    this.downTime = event.time;
     const claimed = this.registrations.find((r) => r.consumer.onDown(pointer, view));
     this.active.set(event.id, { pointer, owner: claimed?.consumer ?? null });
   }

@@ -45,7 +45,7 @@ every live pointer with its owner.
 DOM Pointer Events ─► DomSource (queue) ─► Router (one owner per pointer)
                                               ├─ Joystick, TouchButton ─┐
                                               └─ GestureSurface         ├─► ActionMap ─► game
-                              Keyboard, gamepadStick, gamepadButton ────┘
+                                                  Keyboard, Gamepads ───┘
 ```
 
 | Module | Role |
@@ -56,10 +56,64 @@ DOM Pointer Events ─► DomSource (queue) ─► Router (one owner per pointer
 | `GestureSurface` | Tap, multi-tap, long-press, one-finger drag, two-finger pinch/rotate/pan. |
 | `Joystick`, `TouchButton` | Headless virtual controls. `mountJoystickView` and `mountButtonView` draw them. |
 | `ActionMap` | Named buttons (`pressed`, `justPressed`, `justReleased`) and 2D axes fed by any number of sources. |
-| `Keyboard`, `gamepadStick`, `gamepadButton` | Non-touch sources for the action map. |
+| `Keyboard` | Held keys by `KeyboardEvent.code`, as button and axis sources. |
+| `Gamepads` | Detects pads by polling, classifies them, and exposes the most recently used one as sources named after Xbox buttons. |
+| `latestDevice` | Names whichever of pointer, keyboard or gamepad was used last, for showing the right controls. |
+| `Options` | Player settings from a schema: validated, saved to `localStorage`, observable. `mountOptionsPanel` builds the settings UI from the same schema. |
 | `mountDebugOverlay` | A ring and owner label on every live pointer. |
 
 To add your own control, implement `PointerConsumer` (`onDown` returns true to claim).
+
+## Gamepad
+
+```ts
+const gamepads = new Gamepads({ deadZone: () => options.get('deadZone') });
+gamepads.onConnect = (pad) => showToast(pad.kind); // 'xbox' | 'standard' | 'unsupported'
+
+actions
+  .bindAxis('move', () => joystick.value, gamepads.stick('left'), gamepads.dpad())
+  .bindAxis('look', gamepads.stick('right'))
+  .bindButton('jump', () => jump.read(), gamepads.button('a'));
+const throttle = gamepads.trigger('right'); // 0..1
+
+// each frame, before actions.update():
+gamepads.update(now);
+```
+
+Buttons are `a b x y lb rb lt rt view menu ls rs up down left right home`. Any pad the
+browser reports with the standard mapping works with these names; `kind` is `xbox` when
+its id names an Xbox or XInput device. A pad the browser could not map is announced as
+`unsupported` and never read. Browsers reveal a pad only after a button is pressed on it.
+
+## Options
+
+```ts
+const options = new Options(
+  defineOptions({
+    lookSensitivity: { type: 'range', label: 'Look sensitivity', default: 1, min: 0.25, max: 3, step: 0.25 },
+    invertY: { type: 'toggle', label: 'Invert look up/down', default: false },
+    touchControls: {
+      type: 'choice',
+      label: 'On-screen controls',
+      default: 'auto',
+      choices: [
+        { value: 'auto', label: 'Automatic' },
+        { value: 'never', label: 'Never' },
+      ],
+    },
+  }),
+  { storageKey: 'my-game.controls' },
+);
+
+options.get('lookSensitivity'); // typed: number
+options.subscribe(() => { joystick.deadZone = options.get('deadZone'); });
+const panel = mountOptionsPanel(stage, options); // panel.toggle() from a gear button
+```
+
+Ranges are clamped and snapped to their step. Saved values that are missing or no longer
+valid fall back to the default, so a schema can change between releases. `Joystick` and
+`TouchButton` have an `enabled` flag, and `Joystick.deadZone` can be set at any time, so
+options can drive them directly.
 
 ## Behaviour worth knowing
 
@@ -88,6 +142,10 @@ multi-tap gap 300 ms within 40 px, long-press 500 ms.
   joystick and camera drag on two simultaneous pointers with separate owners,
   pinch zoom, tap-to-pick through the raycaster, a sub-frame jump press, double-tap, and
   window blur releasing a held joystick. No console errors.
+- Gamepad and options were driven the same way with a simulated Xbox pad standing in for
+  `navigator.getGamepads`: connect and disconnect notices, both sticks, a trigger, A and
+  Menu, on-screen controls hiding while the pad is in use, and every control in the
+  options panel including save and reset.
 
 ## What has not
 
@@ -95,12 +153,15 @@ multi-tap gap 300 ms within 40 px, long-press 500 ms.
   samples, OS-issued `pointercancel`, and the Safari-specific parts of `harden`
   (`gesturestart`, `-webkit-touch-callout`) are covered only by unit tests with fakes or
   not at all. Test on an iPhone, an Android phone and a touch laptop before relying on it.
+- **No physical controller has been used.** How a real Xbox pad reports its id and
+  mapping in each browser, over USB and Bluetooth, is untested.
 
 ## Not included
 
 - Action contexts (swapping binding sets for menus or vehicles): use one `ActionMap` each.
 - Distinguishing mouse buttons; every button press is a pointer.
-- More than one gamepad; sources read the first connected pad.
+- Local multiplayer; the sources follow one pad, the most recently used.
+- Button remapping, rumble, and gamepad navigation of the options panel.
 - Haptics, audio unlock, wake lock, fullscreen and PWA setup.
 - A camera controller or BVH-accelerated picking; the demo's orbit camera and per-object
   raycast are deliberately minimal.

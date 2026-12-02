@@ -17,8 +17,11 @@ export interface JoystickOptions {
 export class Joystick implements PointerConsumer {
   readonly name: string;
   readonly radius: number;
+  /** Fraction of the radius that reads as zero. May be changed at any time. */
+  deadZone: number;
+  /** When false the stick claims no new pointers. */
+  enabled = true;
   private readonly options: JoystickOptions;
-  private readonly deadZone: number;
   private pointerId: number | null = null;
   private center: Vec2 = { x: 0, y: 0 };
   private thumb: Vec2 = { x: 0, y: 0 };
@@ -51,7 +54,9 @@ export class Joystick implements PointerConsumer {
   }
 
   onDown(pointer: Pointer, view: ViewSize): boolean {
-    if (this.pointerId !== null || !this.options.zone(pointer, view)) return false;
+    if (!this.enabled || this.pointerId !== null || !this.options.zone(pointer, view)) {
+      return false;
+    }
     this.pointerId = pointer.id;
     this.center = this.options.fixedCenter?.(view) ?? { x: pointer.x, y: pointer.y };
     this.track(pointer);
@@ -105,6 +110,8 @@ export interface TouchButtonOptions {
 export class TouchButton implements PointerConsumer {
   readonly name: string;
   readonly area: (view: ViewSize) => ButtonArea;
+  /** When false the button claims no new pointers. */
+  enabled = true;
   private readonly held = new Set<number>();
   private latched = false;
 
@@ -129,6 +136,7 @@ export class TouchButton implements PointerConsumer {
   }
 
   onDown(pointer: Pointer, view: ViewSize): boolean {
+    if (!this.enabled) return false;
     const area = this.area(view);
     if (Math.hypot(pointer.x - area.x, pointer.y - area.y) > area.radius) return false;
     this.held.add(pointer.id);

@@ -1,4 +1,5 @@
 import type { Joystick, TouchButton } from './controls.js';
+import type { OptionSchema, Options } from './options.js';
 import type { Router } from './router.js';
 import type { ViewSize } from './types.js';
 
@@ -82,6 +83,160 @@ export function mountDebugOverlay(parent: HTMLElement, router: Router): View {
     },
     dispose() {
       layer.remove();
+    },
+  };
+}
+
+export interface OptionsPanel {
+  readonly isOpen: boolean;
+  open(): void;
+  close(): void;
+  toggle(): void;
+  dispose(): void;
+}
+
+const PANEL_STYLE =
+  'position:absolute;top:12px;right:12px;width:min(320px,calc(100% - 24px));' +
+  'max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;padding:16px;' +
+  'border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:rgba(16,20,24,0.94);' +
+  'color:#dfe7ef;font:14px/1.4 system-ui,sans-serif;display:none;';
+const ROW_STYLE =
+  'display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;';
+const BUTTON_STYLE =
+  'min-height:44px;padding:0 16px;border-radius:8px;border:1px solid rgba(255,255,255,0.3);' +
+  'background:rgba(255,255,255,0.1);color:inherit;font:inherit;';
+
+function panelButton(label: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.style.cssText = BUTTON_STYLE;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+/**
+ * Builds a settings panel from an options schema: a checkbox per toggle, a slider per
+ * range and a select per choice, plus Reset and Close. The panel starts closed, takes
+ * pointer input itself, and stays in step with the options however they change.
+ */
+export function mountOptionsPanel<S extends OptionSchema>(
+  parent: HTMLElement,
+  options: Options<S>,
+  title = 'Controls',
+): OptionsPanel {
+  const panel = document.createElement('div');
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', title);
+  panel.style.cssText = PANEL_STYLE;
+
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  heading.style.cssText = 'display:block;margin-bottom:8px;font-size:16px;';
+  panel.append(heading);
+
+  const syncs: (() => void)[] = [];
+  for (const [key, spec] of Object.entries(options.schema)) {
+    const row = document.createElement('label');
+    row.style.cssText = ROW_STYLE;
+    const name = document.createElement('span');
+    name.textContent = spec.label;
+    row.append(name);
+
+    switch (spec.type) {
+      case 'toggle': {
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.style.cssText = 'width:24px;height:24px;';
+        input.addEventListener('change', () => {
+          options.assign(key, input.checked);
+        });
+        syncs.push(() => {
+          input.checked = options.peek(key) === true;
+        });
+        row.append(input);
+        break;
+      }
+      case 'range': {
+        const readout = document.createElement('output');
+        const input = document.createElement('input');
+        input.type = 'range';
+        input.min = String(spec.min);
+        input.max = String(spec.max);
+        input.step = String(spec.step);
+        input.style.cssText = 'flex:0 1 120px;min-width:80px;';
+        input.addEventListener('input', () => {
+          options.assign(key, Number(input.value));
+        });
+        syncs.push(() => {
+          const value = String(options.peek(key));
+          input.value = value;
+          readout.textContent = value;
+        });
+        row.append(readout, input);
+        break;
+      }
+      case 'choice': {
+        const select = document.createElement('select');
+        select.style.cssText = 'min-height:36px;font:inherit;';
+        for (const choice of spec.choices) {
+          const option = document.createElement('option');
+          option.value = choice.value;
+          option.textContent = choice.label;
+          select.append(option);
+        }
+        select.addEventListener('change', () => {
+          options.assign(key, select.value);
+        });
+        syncs.push(() => {
+          select.value = String(options.peek(key));
+        });
+        row.append(select);
+        break;
+      }
+    }
+    panel.append(row);
+  }
+
+  const sync = (): void => {
+    for (const apply of syncs) apply();
+  };
+  const setOpen = (open: boolean): void => {
+    panel.style.display = open ? 'block' : 'none';
+  };
+
+  const actions = document.createElement('div');
+  actions.style.cssText = `${ROW_STYLE}margin-top:8px;`;
+  actions.append(
+    panelButton('Reset', () => {
+      options.reset();
+    }),
+    panelButton('Close', () => {
+      setOpen(false);
+    }),
+  );
+  panel.append(actions);
+  parent.append(panel);
+
+  sync();
+  const unsubscribe = options.subscribe(sync);
+
+  return {
+    get isOpen() {
+      return panel.style.display !== 'none';
+    },
+    open() {
+      setOpen(true);
+    },
+    close() {
+      setOpen(false);
+    },
+    toggle() {
+      setOpen(panel.style.display === 'none');
+    },
+    dispose() {
+      unsubscribe();
+      panel.remove();
     },
   };
 }

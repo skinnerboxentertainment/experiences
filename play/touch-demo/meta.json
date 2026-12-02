@@ -1,5 +1,5 @@
 {
   "title": "Touch demo",
-  "description": "Joystick, jump button, drag to look, pinch to zoom, tap to pick.",
+  "description": "Touch, keyboard and Xbox controller: move, look, zoom, jump, tap to pick, with control options.",
   "added": "2026-12-02"
 }

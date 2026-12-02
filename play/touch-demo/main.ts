@@ -1,18 +1,22 @@
 import * as THREE from 'three';
 import {
   ActionMap,
+  Gamepads,
   GestureSurface,
   InputSystem,
   Joystick,
   Keyboard,
+  Options,
   TouchButton,
-  gamepadButton,
-  gamepadStick,
+  defineOptions,
+  latestDevice,
   mountButtonView,
   mountDebugOverlay,
   mountJoystickView,
+  mountOptionsPanel,
   toNdc,
   type View,
+  type ViewSize,
 } from '../../kit/index.js';
 
 function required<T extends Element>(selector: string, type: new () => T): T {
@@ -24,14 +28,23 @@ function required<T extends Element>(selector: string, type: new () => T): T {
 const canvas = required('#scene', HTMLCanvasElement);
 const stage = required('#stage', HTMLElement);
 const status = required('#status', HTMLElement);
+const controlsLayer = required('#controls', HTMLElement);
+const optionsButton = required('#options-button', HTMLButtonElement);
 
 const IDLE_COLOR = 0xffb454;
 const PICKED_COLOR = 0x5dff9b;
 const MOVE_SPEED = 5;
 const JUMP_SPEED = 7;
 const GRAVITY = 20;
-const LOOK_SPEED = 0.006;
+/** Radians of camera turn per CSS pixel dragged, at sensitivity 1. */
+const DRAG_LOOK = 0.006;
+/** Radians of camera turn per second at full stick deflection, at sensitivity 1. */
+const STICK_LOOK = 2.4;
+/** Camera distance change per second with a trigger fully pulled. */
+const TRIGGER_ZOOM = 8;
 const HOME = { yaw: 0.6, pitch: 0.5, distance: 9 };
+
+// ---- Scene ----
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -85,21 +98,76 @@ function pick(x: number, y: number): void {
   status.textContent = `Tap: ${hit.name}`;
 }
 
+// ---- Options ----
+
+const options = new Options(
+  defineOptions({
+    lookSensitivity: {
+      type: 'range',
+      label: 'Look sensitivity',
+      default: 1,
+      min: 0.25,
+      max: 3,
+      step: 0.25,
+    },
+    invertY: { type: 'toggle', label: 'Invert look up/down', default: false },
+    leftHanded: { type: 'toggle', label: 'Left-handed layout', default: false },
+    deadZone: {
+      type: 'range',
+      label: 'Stick dead zone',
+      default: 0.15,
+      min: 0,
+      max: 0.4,
+      step: 0.05,
+    },
+    touchControls: {
+      type: 'choice',
+      label: 'On-screen controls',
+      default: 'auto',
+      choices: [
+        { value: 'auto', label: 'Automatic' },
+        { value: 'always', label: 'Always' },
+        { value: 'never', label: 'Never' },
+      ],
+    },
+  }),
+  { storageKey: 'touch-demo.controls' },
+);
+
+/** Turns the camera by screen-space amounts: +x looks right, +y looks down. */
+function look(x: number, y: number): void {
+  const sensitivity = options.get('lookSensitivity');
+  orbit.yaw -= x * sensitivity;
+  const vertical = options.get('invertY') ? -y : y;
+  orbit.pitch = clamp(orbit.pitch + vertical * sensitivity, 0.1, 1.4);
+}
+
+// ---- Input ----
+
 const input = new InputSystem(canvas);
 
 // The joystick accepts mouse too so the demo can be tried on a desktop. A shipping game
 // would usually test `pointer.kind === 'touch'` in the zone.
 const joystick = new Joystick({
-  zone: (pointer, view) => pointer.x < view.width * 0.4 && pointer.y > view.height * 0.4,
+  deadZone: options.get('deadZone'),
+  zone(pointer, view) {
+    const onStickSide = options.get('leftHanded')
+      ? pointer.x > view.width * 0.6
+      : pointer.x < view.width * 0.4;
+    return onStickSide && pointer.y > view.height * 0.4;
+  },
 });
 const jump = new TouchButton({
   name: 'jump',
-  area: (view) => ({ x: view.width - 90, y: view.height - 110, radius: 56 }),
+  area: (view) => ({
+    x: options.get('leftHanded') ? 90 : view.width - 90,
+    y: view.height - 110,
+    radius: 56,
+  }),
 });
 const gestures = new GestureSurface({
   onDrag(event) {
-    orbit.yaw -= event.dx * LOOK_SPEED;
-    orbit.pitch = clamp(orbit.pitch + event.dy * LOOK_SPEED, 0.1, 1.4);
+    look(event.dx * DRAG_LOOK, event.dy * DRAG_LOOK);
   },
   onPinch(event) {
     orbit.distance = clamp(orbit.distance / event.scale, 3, 20);
@@ -122,27 +190,72 @@ input.router.add(jump, 10);
 input.router.add(gestures, 0);
 
 const keyboard = new Keyboard();
-const actions = new ActionMap<'jump', 'move'>()
+const gamepads = new Gamepads({ deadZone: () => options.get('deadZone') });
+gamepads.onConnect = (pad) => {
+  const name = { xbox: 'Xbox controller', standard: 'Controller', unsupported: 'Unsupported controller' };
+  status.textContent = `${name[pad.kind]} connected`;
+};
+gamepads.onDisconnect = () => {
+  status.textContent = 'Controller disconnected';
+};
+
+const actions = new ActionMap<'jump' | 'options', 'move' | 'look'>()
   .bindAxis(
     'move',
     () => joystick.value,
     keyboard.axis('KeyA', 'KeyD', 'KeyS', 'KeyW'),
-    gamepadStick('left'),
+    gamepads.stick('left'),
+    gamepads.dpad(),
   )
-  .bindButton('jump', () => jump.read(), keyboard.key('Space'), gamepadButton(0));
+  .bindAxis('look', gamepads.stick('right'))
+  .bindButton('jump', () => jump.read(), keyboard.key('Space'), gamepads.button('a'))
+  .bindButton('options', keyboard.key('Escape'), gamepads.button('menu'));
+const zoomIn = gamepads.trigger('right');
+const zoomOut = gamepads.trigger('left');
 
-const views: View[] = [mountJoystickView(stage, joystick), mountButtonView(stage, jump, 'JUMP')];
-if (new URLSearchParams(location.search).has('debug') || location.hash === '#debug') {
-  views.push(mountDebugOverlay(stage, input.router));
+// ---- Overlays ----
+
+const controlViews: View[] = [
+  mountJoystickView(controlsLayer, joystick),
+  mountButtonView(controlsLayer, jump, 'JUMP'),
+];
+const debugOverlay =
+  new URLSearchParams(location.search).has('debug') || location.hash === '#debug'
+    ? mountDebugOverlay(stage, input.router)
+    : null;
+const optionsPanel = mountOptionsPanel(stage, options, 'Control options');
+optionsButton.addEventListener('click', () => {
+  optionsPanel.toggle();
+});
+
+function applyOptions(): void {
+  joystick.deadZone = options.get('deadZone');
+  const touchAllowed = options.get('touchControls') !== 'never';
+  joystick.enabled = touchAllowed;
+  jump.enabled = touchAllowed;
+}
+applyOptions();
+options.subscribe(applyOptions);
+
+/** On-screen controls show for touch and mouse players, and hide once a pad or keyboard takes over. */
+function touchControlsVisible(): boolean {
+  const mode = options.get('touchControls');
+  if (mode !== 'auto') return mode === 'always';
+  const device = latestDevice({
+    pointer: input.router.lastDownTime,
+    keyboard: keyboard.lastActiveAt,
+    gamepad: gamepads.lastActiveAt,
+  });
+  return device === null || device === 'pointer';
 }
 
-function resize(): void {
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
+// ---- Loop ----
+
+function resize(view: ViewSize): void {
   const size = renderer.getSize(new THREE.Vector2());
-  if (height === 0 || (size.x === width && size.y === height)) return;
-  renderer.setSize(width, height, false);
-  camera.aspect = width / height;
+  if (view.height === 0 || (size.x === view.width && size.y === view.height)) return;
+  renderer.setSize(view.width, view.height, false);
+  camera.aspect = view.width / view.height;
   camera.updateProjectionMatrix();
 }
 
@@ -153,10 +266,14 @@ renderer.setAnimationLoop(() => {
   const now = performance.now();
   const dt = Math.min((now - previous) / 1000, 0.05);
   previous = now;
+  const view = { width: canvas.clientWidth, height: canvas.clientHeight };
 
-  resize();
+  resize(view);
   input.update(now);
+  gamepads.update(now);
   actions.update();
+
+  if (actions.button('options').justPressed) optionsPanel.toggle();
 
   // Move relative to where the camera is looking.
   const move = actions.axis('move');
@@ -164,6 +281,10 @@ renderer.setAnimationLoop(() => {
   const cos = Math.cos(orbit.yaw);
   player.position.x += (cos * move.x - sin * move.y) * MOVE_SPEED * dt;
   player.position.z += (-sin * move.x - cos * move.y) * MOVE_SPEED * dt;
+
+  const stickLook = actions.axis('look');
+  look(stickLook.x * STICK_LOOK * dt, -stickLook.y * STICK_LOOK * dt);
+  orbit.distance = clamp(orbit.distance + (zoomOut() - zoomIn()) * TRIGGER_ZOOM * dt, 3, 20);
 
   const grounded = player.position.y <= 0.5;
   if (grounded && actions.button('jump').justPressed) fallSpeed = JUMP_SPEED;
@@ -179,12 +300,15 @@ renderer.setAnimationLoop(() => {
   );
   camera.lookAt(player.position);
 
-  const view = { width: canvas.clientWidth, height: canvas.clientHeight };
-  for (const overlay of views) overlay.update(view);
+  controlsLayer.style.display = touchControlsVisible() ? 'block' : 'none';
+  for (const overlay of controlViews) overlay.update(view);
+  debugOverlay?.update(view);
   renderer.render(scene, camera);
 });
 
 // Lets a dev-server smoke test read game state from the console.
 if (import.meta.env.DEV) {
-  Object.assign(window, { demo: { orbit, player, camera, joystick, jump, targets, input } });
+  Object.assign(window, {
+    demo: { orbit, player, camera, joystick, jump, targets, input, gamepads, options, optionsPanel },
+  });
 }
