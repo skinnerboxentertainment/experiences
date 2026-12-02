@@ -1,7 +1,10 @@
 import { defineOptions, type Options } from '../kit/index.js';
 
-/** The control settings every experience offers behind its gear button. */
+/** The settings every experience offers behind its gear button. */
 export const CONTROL_OPTIONS = defineOptions({
+  sound: { type: 'toggle', label: 'Sound', default: true },
+  volume: { type: 'range', label: 'Volume', default: 0.8, min: 0, max: 1, step: 0.1 },
+  vibration: { type: 'toggle', label: 'Vibration', default: true },
   lookSensitivity: {
     type: 'range',
     label: 'Look sensitivity',

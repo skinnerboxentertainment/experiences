@@ -1,3 +1,14 @@
+export {
+  Audio,
+  SOUNDS,
+  noteFrequency,
+  vibrate,
+  type AudioOptions,
+  type MusicOptions,
+  type PlayOptions,
+  type SoundName,
+} from './audio.js';
+export { CollisionWorld, Mover, type MoverConfig, type RayHit } from './collision.js';
 export { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
 export {
   Controls,
@@ -14,6 +25,7 @@ export {
   type ExperienceConfig,
   type ScreenPoint,
 } from './experience.js';
+export { GameFlow, type FlowConfig, type FlowState } from './flow.js';
 export {
   Hud,
   formatNumber,
@@ -24,6 +36,8 @@ export {
   type SheetItemConfig,
   type SheetItemState,
 } from './hud.js';
+export { Particles, type BurstOptions } from './particles.js';
+export { Popups, type PopupOptions } from './popups.js';
 export {
   OrbitRig,
   TopDownRig,
@@ -33,3 +47,6 @@ export {
   type TopDownRigConfig,
 } from './rigs.js';
 export { createSave, type Save, type SaveData } from './save.js';
+export { Shake } from './shake.js';
+export { Tweens, ease, type Easing, type Tween, type TweenOptions } from './tween.js';
+export { zzfxGenerate, type ZzfxParams } from './zzfx.js';

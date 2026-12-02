@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createExperience, formatNumber } from '../../engine/index.js';
+import { createExperience, ease, formatNumber } from '../../engine/index.js';
 
 const UPGRADES = [
   { field: 'picks', title: 'Sharper pick', detail: '+1 shard per tap', baseCost: 10, growth: 1.5 },
@@ -43,19 +43,30 @@ const items = UPGRADES.map((upgrade) =>
     action: '',
     onPress() {
       const price = cost(upgrade, save.data[upgrade.field]);
-      if (save.data.shards < price) return;
+      if (save.data.shards < price) {
+        app.sound('error');
+        return;
+      }
       save.data.shards -= price;
       save.data[upgrade.field] += 1;
       save.save();
+      app.sound('powerup');
+      app.burst(crystal.position, { color: 0xffe066, count: 40, speed: 6 });
     },
   }),
 );
 
-let pulse = 0;
 controls.onTap((tap) => {
-  if (!app.pick(tap, [crystal])) return;
-  save.data.shards += 1 + save.data.picks;
-  pulse = 1;
+  const hit = app.pick(tap, [crystal]);
+  if (!hit) return;
+  const gain = 1 + save.data.picks;
+  save.data.shards += gain;
+  app.sound('blip', { pitch: 0.9 + Math.random() * 0.3 });
+  app.burst(hit.point, { color: 0x7ad7ff, count: 10, speed: 3, life: 0.4 });
+  app.popup(`+${formatNumber(gain)}`, hit.point, { color: '#7ad7ff' });
+  app.vibrate(10);
+  crystal.scale.setScalar(1.15);
+  app.tweens.to(crystal.scale, { x: 1, y: 1, z: 1 }, { duration: 0.3, ease: ease.backOut });
 });
 
 app.onUpdate((dt) => {
@@ -63,8 +74,6 @@ app.onUpdate((dt) => {
 
   rig.yaw += dt * 0.15;
   rig.drive(controls);
-  pulse = Math.max(0, pulse - dt * 6);
-  crystal.scale.setScalar(1 + pulse * 0.15);
   crystal.rotation.y += dt * 0.4;
 
   shards.set(Math.floor(save.data.shards));

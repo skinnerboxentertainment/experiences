@@ -14,9 +14,15 @@ import {
   type View,
   type ViewSize,
 } from '../kit/index.js';
+import { Audio, vibrate, type PlayOptions, type SoundName } from './audio.js';
+import { CollisionWorld } from './collision.js';
 import { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
 import { Controls, type ControlsConfig } from './controls.js';
+import { GameFlow, type FlowConfig } from './flow.js';
+import { FlowView } from './flow-view.js';
 import { Hud } from './hud.js';
+import { Particles, type BurstOptions } from './particles.js';
+import { Popups, type PopupOptions } from './popups.js';
 import {
   OrbitRig,
   TopDownRig,
@@ -25,13 +31,18 @@ import {
   type TopDownRigConfig,
 } from './rigs.js';
 import { createSave, type Save, type SaveData } from './save.js';
+import { Shake } from './shake.js';
 import { injectStyles } from './styles.js';
+import { Tweens } from './tween.js';
+import type { ZzfxParams } from './zzfx.js';
 
 /** Longest step handed to game logic, so a stalled tab does not teleport things. */
 const MAX_FRAME_SECONDS = 0.05;
 const AUTOSAVE_SECONDS = 10;
 /** Natural-log zoom per unit of mouse-wheel delta. */
 const WHEEL_ZOOM = 0.001;
+/** Milliseconds after a screen change before a held button can press the new screen's button. */
+const CONFIRM_GUARD_MS = 600;
 
 export interface ExperienceConfig {
   /** Prefix for everything this experience stores in the browser. Use the folder's slug. */
@@ -50,9 +61,9 @@ export interface ScreenPoint {
 }
 
 /**
- * A running three.js experience with its page, input, options, HUD and frame loop
- * already assembled. Add objects to `scene`, choose a control scheme and a camera rig,
- * register per-frame logic with `onUpdate`, then call `start`.
+ * A running three.js experience with its page, input, options, HUD, sound and frame
+ * loop already assembled. Add objects to `scene`, choose a control scheme and a camera
+ * rig, register per-frame logic with `onUpdate`, then call `start`.
  */
 export class Experience {
   readonly stage: HTMLElement;
@@ -63,12 +74,16 @@ export class Experience {
   readonly input: InputSystem;
   readonly keyboard = new Keyboard();
   readonly gamepads: Gamepads;
-  /** The player's control settings, saved in the browser. */
+  /** The player's settings, saved in the browser. */
   readonly options: ControlOptions;
   readonly hud: Hud;
   readonly optionsPanel: OptionsPanel;
+  readonly audio: Audio;
+  /** Animations that run with game time and pause with the game. */
+  readonly tweens = new Tweens();
+  readonly shake = new Shake();
   private readonly controlsLayer: HTMLElement;
-  private readonly menu: ActionMap<'menu'>;
+  private readonly systemActions: ActionMap<'menu' | 'confirm'>;
   private readonly debugOverlay: View | null;
   private readonly storageKey: string;
   private readonly raycaster = new THREE.Raycaster();
@@ -79,6 +94,10 @@ export class Experience {
   private readonly saves: Save<SaveData>[] = [];
   private readonly controlViews: View[] = [];
   private scheme: Controls | null = null;
+  private particleSystem: Particles | null = null;
+  private popupLayer: Popups | null = null;
+  private gameFlow: GameFlow | null = null;
+  private flowChangedAt = 0;
   private previous = 0;
   private sinceSave = 0;
 
@@ -96,7 +115,13 @@ export class Experience {
     (config.mount ?? document.body).append(this.stage);
     this.hud = new Hud(this.stage);
 
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    // `?smoke` keeps the last frame readable so the automated render check can inspect it.
+    const smoke = new URLSearchParams(location.search).has('smoke');
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      preserveDrawingBuffer: smoke,
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.scene.background = new THREE.Color(config.background ?? 0x101418);
     this.camera = new THREE.PerspectiveCamera(config.fov ?? 55, 1, 0.1, 500);
@@ -106,6 +131,10 @@ export class Experience {
       storageKey: `${config.storageKey}.controls`,
     });
     this.options = options;
+    this.audio = new Audio({ enabled: () => options.get('sound'), volume: () => options.get('volume') });
+    options.subscribe(() => {
+      this.audio.applyLevel();
+    });
     this.gamepads = new Gamepads({ deadZone: () => options.get('deadZone') });
     this.gamepads.onConnect = (pad) => {
       const name = { xbox: 'Xbox controller', standard: 'Controller', unsupported: 'Unsupported controller' };
@@ -114,21 +143,24 @@ export class Experience {
     this.gamepads.onDisconnect = () => {
       this.hud.toast('Controller disconnected');
     };
-    this.menu = new ActionMap<'menu'>().bindButton(
-      'menu',
-      this.keyboard.key('Escape'),
-      this.gamepads.button('menu'),
-    );
+    this.systemActions = new ActionMap<'menu' | 'confirm'>()
+      .bindButton('menu', this.keyboard.key('Escape'), this.gamepads.button('menu'))
+      .bindButton(
+        'confirm',
+        this.keyboard.key('Enter'),
+        this.keyboard.key('Space'),
+        this.gamepads.button('a'),
+      );
 
     const gear = document.createElement('button');
     gear.type = 'button';
     gear.className = 'xp-gear';
     gear.textContent = '⚙';
-    gear.setAttribute('aria-label', 'Control options');
+    gear.setAttribute('aria-label', 'Options');
     this.stage.append(gear);
-    this.optionsPanel = mountOptionsPanel(this.stage, options, 'Control options');
+    this.optionsPanel = mountOptionsPanel(this.stage, options, 'Options');
     gear.addEventListener('click', () => {
-      this.optionsPanel.toggle();
+      this.toggleOptions();
     });
 
     const debug = new URLSearchParams(location.search).has('debug') || location.hash === '#debug';
@@ -136,11 +168,21 @@ export class Experience {
 
     this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
     document.addEventListener('visibilitychange', this.onVisibility);
+    // Browsers only allow audio to start inside a user gesture.
+    for (const type of ['pointerdown', 'touchend', 'keydown'] as const) {
+      window.addEventListener(type, this.onGesture, { capture: true });
+    }
   }
 
   /** Size of the drawing area in CSS pixels. */
   get view(): ViewSize {
     return { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+  }
+
+  /** Particle bursts, created on first use. */
+  get particles(): Particles {
+    this.particleSystem ??= new Particles(this.scene);
+    return this.particleSystem;
   }
 
   /** Sets up the control scheme. Call once. */
@@ -165,6 +207,24 @@ export class Experience {
     return scheme;
   }
 
+  /**
+   * Adds the title, pause and game-over screens, a score readout and a saved best
+   * score. While a flow exists, `onUpdate` callbacks, tweens and particles only run
+   * during play. Call once.
+   */
+  flow(config: FlowConfig): GameFlow {
+    if (this.gameFlow) throw new Error('flow() was already called for this experience');
+    const flow = new GameFlow(config, `${this.storageKey}.best`);
+    const view = new FlowView(flow, this.hud);
+    // Under the gear button and options panel, so options stay reachable from every screen.
+    this.hud.root.after(view.root);
+    flow.onChange(() => {
+      this.flowChangedAt = performance.now();
+    });
+    this.gameFlow = flow;
+    return flow;
+  }
+
   /** A camera that circles `target`; updated automatically after game logic each frame. */
   orbitRig(config: OrbitRigConfig): OrbitRig {
     const rig = new OrbitRig(this.camera, config);
@@ -179,6 +239,11 @@ export class Experience {
     return rig;
   }
 
+  /** Level geometry to collide with, built from these objects' meshes. */
+  collision(...objects: THREE.Object3D[]): CollisionWorld {
+    return new CollisionWorld(objects);
+  }
+
   /**
    * Game state that survives a reload. It is stored every few seconds and whenever the
    * page is hidden; call `save()` on the result after anything that must not be lost.
@@ -187,6 +252,27 @@ export class Experience {
     const save = createSave(`${this.storageKey}.save`, defaults);
     this.saves.push(save);
     return save;
+  }
+
+  /** Plays a sound effect by name (see `SOUNDS`) or ZzFX parameters. */
+  sound(sound: SoundName | ZzfxParams, options?: PlayOptions): void {
+    this.audio.play(sound, options);
+  }
+
+  /** Vibrates on phones that support it (Android), unless the player turned it off. */
+  vibrate(pattern: number | readonly number[] = 20): void {
+    if (this.options.get('vibration')) vibrate(pattern);
+  }
+
+  /** Sprays particles from a point. */
+  burst(at: THREE.Vector3, options?: BurstOptions): void {
+    this.particles.burst(at, options);
+  }
+
+  /** Floating text at a point in the world, such as "+10". */
+  popup(text: string, at: THREE.Vector3, options?: PopupOptions): void {
+    this.popupLayer ??= new Popups(this.stage);
+    this.popupLayer.show(text, at, options);
   }
 
   /** Runs `update` every frame with the step in seconds. Returns a function that stops it. */
@@ -215,9 +301,13 @@ export class Experience {
     this.saveAll();
     this.canvas.removeEventListener('wheel', this.onWheel);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    for (const type of ['pointerdown', 'touchend', 'keydown'] as const) {
+      window.removeEventListener(type, this.onGesture, { capture: true });
+    }
     this.scheme?.dispose();
     this.input.dispose();
     this.keyboard.dispose();
+    this.audio.dispose();
     this.renderer.dispose();
     this.stage.remove();
   }
@@ -228,17 +318,36 @@ export class Experience {
     this.previous = now;
     const view = this.view;
     this.resize(view);
+    this.shake.remove(this.camera);
 
     this.input.update(now);
     this.gamepads.update(now);
-    this.menu.update();
-    if (this.menu.button('menu').justPressed) this.optionsPanel.toggle();
+    this.systemActions.update();
+    if (this.systemActions.button('menu').justPressed) this.toggleOptions();
     this.scheme?.update(dt);
 
-    for (const update of [...this.updaters]) update(dt, now);
-    for (const rig of this.rigs) rig.update(dt);
+    const flow = this.gameFlow;
+    if (
+      flow &&
+      !flow.playing &&
+      !this.optionsPanel.isOpen &&
+      now - this.flowChangedAt >= CONFIRM_GUARD_MS &&
+      this.systemActions.button('confirm').justPressed
+    ) {
+      flow.confirm();
+    }
 
-    this.controlsLayer.style.display = this.scheme?.touchVisible ? 'block' : 'none';
+    if (!flow || flow.playing) {
+      this.tweens.update(dt);
+      for (const update of [...this.updaters]) update(dt, now);
+      this.particleSystem?.update(dt);
+    }
+    for (const rig of this.rigs) rig.update(dt);
+    this.shake.apply(this.camera, dt);
+    this.popupLayer?.update(dt, this.camera, view);
+
+    const touchVisible = (this.scheme?.touchVisible ?? false) && (!flow || flow.playing);
+    this.controlsLayer.style.display = touchVisible ? 'block' : 'none';
     for (const overlay of this.controlViews) overlay.update(view);
     this.debugOverlay?.update(view);
     this.renderer.render(this.scene, this.camera);
@@ -246,6 +355,11 @@ export class Experience {
     this.sinceSave += dt;
     if (this.sinceSave >= AUTOSAVE_SECONDS) this.saveAll();
   };
+
+  private toggleOptions(): void {
+    this.optionsPanel.toggle();
+    if (this.optionsPanel.isOpen) this.gameFlow?.pause();
+  }
 
   private resize(view: ViewSize): void {
     this.renderer.getSize(this.size);
@@ -260,13 +374,22 @@ export class Experience {
     for (const save of this.saves) save.save();
   }
 
+  private readonly onGesture = (): void => {
+    this.audio.unlock();
+  };
+
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();
     this.scheme?.addZoom(Math.exp(-event.deltaY * WHEEL_ZOOM));
   };
 
   private readonly onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') this.saveAll();
+    const hidden = document.visibilityState === 'hidden';
+    this.audio.setHidden(hidden);
+    if (hidden) {
+      this.saveAll();
+      this.gameFlow?.pause();
+    }
   };
 }
 

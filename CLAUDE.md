@@ -1,15 +1,17 @@
 # Experiences
 
 A static site of small three.js experiences built for phones first. Every push to `main`
-runs `npm run check` and, if it passes, deploys the whole site to GitHub Pages:
+runs `npm run check` and the render check, and if both pass, deploys the whole site to
+GitHub Pages:
 
 - Gallery: https://skinnerboxentertainment.github.io/experiences/
 - One experience: https://skinnerboxentertainment.github.io/experiences/play/<slug>/
 
 Requests here usually arrive as a short spoken idea from a phone. The job is to turn it
 into a playable link with as little back-and-forth as possible. Rendering, input, camera,
-on-screen controls, options, HUD and saving are already solved in `engine/`; a new
-experience is only its world and its rules, typically under 100 lines.
+on-screen controls, options, HUD, sound, collision, game flow, effects and saving are
+already solved in `engine/`; a new experience is only its world and its rules, typically
+under 100 lines.
 
 ## Adding an experience
 
@@ -17,10 +19,12 @@ experience is only its world and its rules, typically under 100 lines.
    letters, digits and hyphens (`neon-runner`). This creates `play/<slug>/` with
    `index.html`, `main.ts` and `meta.json`.
 2. Edit `play/<slug>/main.ts`. Pick the control scheme and camera for the genre from the
-   table in `engine/README.md`. `play/touch-demo` (third-person) and
-   `play/crystal-clicker` (incremental with HUD and saving) are complete examples.
-3. Run `npm run check`. It must pass; the deploy runs the same command and a failure
-   means nothing ships.
+   table in `engine/README.md`. Complete examples: `play/touch-demo` (third-person
+   with collision), `play/crystal-clicker` (incremental with HUD and saving) and
+   `play/coin-rush` (a scored round with title and game-over screens).
+3. Run `npm run check`, then `npm run smoke`. Both must pass; the deploy runs both, and
+   a failure means nothing ships. The smoke run opens every experience in a phone-sized
+   headless browser and fails if it errors or draws nothing.
 4. Once the change is committed and pushed to `main`, the "Check and deploy" workflow
    publishes it; `gh run watch` shows the run.
 5. Reply with the experience's URL.
@@ -35,6 +39,12 @@ Nothing else needs editing: the build and the gallery discover the new folder.
   `key*` or gamepad code in an experience. If a scheme is missing, add it to `engine/`.
 - **All interface goes through `app.hud`.** Readouts, buttons, lists and messages. Do not
   hand-build page elements or CSS in an experience.
+- **Make it feel good by default.** Every player action gets a response: a sound
+  (`app.sound`), and for hits and pickups a burst, popup or shake. Games with a score or a
+  way to lose use `app.flow` for the title, game-over and restart screens. Characters
+  that walk on a level use `app.collision` and a mover rather than hand-written ground
+  checks.
+- **Sounds are code, not files.** Use the built-in effects or a ZzFX parameter list.
 - **Phones first.** Design for a thumb on a touchscreen, in portrait or landscape, on a
   mobile connection. Keyboard and controller come free from the control scheme; never
   make them required.
@@ -52,11 +62,13 @@ Nothing else needs editing: the build and the gallery discover the new folder.
 
 ```
 play/<slug>/        one experience per folder
-engine/             three.js runtime: page, loop, controls, camera rigs, HUD, saving
+engine/             three.js runtime: page, loop, controls, camera rigs, HUD, sound,
+                    collision, game flow, effects, saving
 kit/                input library under the engine: touch, keyboard, gamepad, options
 templates/starter/  what `npm run new` copies
 gallery/            the index page; lists every play/*/meta.json
 test/               unit tests, and a structure check for play/
+smoke/              render check run before every deploy
 ```
 
 ## Commands
@@ -66,4 +78,5 @@ test/               unit tests, and a structure check for play/
 | `npm run new -- <slug> "<Title>" "<Description>"` | Scaffold a new experience |
 | `npm run dev` | Dev server on port 5173; experiences are at `/play/<slug>/` |
 | `npm run check` | Typecheck, lint, unit tests, production build into `site/` |
+| `npm run smoke` | Build, then render-check every experience in headless Chromium (first run: `npx playwright install chromium`) |
 | `npm run preview` | Serve the built `site/` on port 4173 |

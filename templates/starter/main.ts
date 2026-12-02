@@ -25,7 +25,10 @@ const rig = app.orbitRig({ target: player.position });
 app.onUpdate((dt) => {
   rig.drive(controls);
   player.position.addScaledVector(rig.moveVector(controls.move), SPEED * dt);
-  if (controls.button('action').justPressed) app.hud.toast('Action!');
+  if (controls.button('action').justPressed) {
+    app.sound('blip');
+    app.burst(player.position, { color: 0x4cc2ff });
+  }
 });
 
 app.start();

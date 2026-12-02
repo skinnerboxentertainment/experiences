@@ -1,7 +1,8 @@
 # engine
 
-A three.js experience with the page, renderer, frame loop, input, control options, HUD
-and saving already assembled. An experience's own code is only its world and its rules.
+A three.js experience with the page, renderer, frame loop, input, options, HUD, sound,
+collision, game flow, effects and saving already assembled. An experience's own code is
+only its world and its rules.
 
 ```ts
 import * as THREE from 'three';
@@ -39,9 +40,11 @@ app.start();
   0.05), then camera rigs, then render.
 - Touch, mouse, keyboard and gamepad input through `kit/`, with browser scrolling and
   zooming suppressed on the canvas.
-- A gear button and options panel (also Escape and the controller's Menu button) for look
-  sensitivity, invert look, left-handed layout, stick dead zone and on-screen controls.
-  Choices are saved per experience.
+- A gear button and options panel (also Escape and the controller's Menu button) for
+  sound, volume, vibration, look sensitivity, invert look, left-handed layout, stick dead
+  zone and on-screen controls. Choices are saved per experience.
+- Sound that unlocks on the player's first touch, click or key, and goes quiet while the
+  page is hidden.
 - `app.hud` for interface, `app.save` for progress, `app.pick` for tapping 3D objects.
 - `#debug` on the URL draws every live touch with the control that owns it.
 
@@ -73,6 +76,73 @@ stick and take touches ahead of a stick sharing that corner. Rigs made through `
 updated for you. `rig.moveVector(controls.move)` turns stick input into a ground direction
 that matches what the player sees.
 
+## Sound and vibration
+
+```ts
+app.sound('coin');                           // a built-in effect
+app.sound('blip', { pitch: 1.2, volume: 0.5 });
+app.sound([1, 0.05, 600, 0, 0.1, 0.2, 2]);   // any ZzFX parameter list
+app.audio.playMusic([0, 3, 7, 3, 5, null, 2, null], { bpm: 140 }); // looping melody
+app.vibrate(20);                             // Android only; iPhones ignore it
+```
+
+Built-in effects: `blip click coin jump land hit explode powerup error success`. They are
+synthesized in code by ZzFX (MIT; the generator is copied into `engine/zzfx.ts`), so no
+audio files are downloaded. New effects can be designed at
+https://killedbyapixel.github.io/ZzFX/ and pasted in as a parameter list. Music notes are
+semitones above A4 (0 is A4, 3 is C5, -12 is A3), one per eighth note, `null` for a rest.
+
+## Collision and movement
+
+```ts
+const world = app.collision(levelGroup);     // floors, walls, ramps, platforms
+const body = world.mover({ position: start });
+
+app.onUpdate((dt) => {
+  body.walk(rig.moveVector(controls.move).multiplyScalar(5));
+  if (controls.button('jump').justPressed && body.jump()) app.sound('jump');
+  body.update(dt);
+  if (body.landed && body.lastLandingSpeed > 4) app.shake.add(0.3);
+  player.position.copy(body.position);      // feet position
+});
+```
+
+A mover is a capsule that falls, jumps, stands on floors and ramps, and slides along
+walls. Level geometry is built once from meshes; call `world.rebuild()` after moving level
+pieces. `world.raycast(origin, direction, far)` finds the nearest surface. For stacking,
+joints or vehicles, a full physics engine (Rapier) can be added per game; it is a 1.2 MB
+download, so it is not part of the engine.
+
+## Game flow
+
+```ts
+const flow = app.flow({ title: 'Coin rush', hint: 'Grab coins for 30 seconds' });
+flow.onStart(() => resetWorld());            // every start, including Play again
+flow.addScore(1);
+flow.end();                                  // game over; best score is saved
+```
+
+This adds a title screen with a big Play button (which also unlocks sound), a pause
+screen, a game-over screen with score and best, and a score readout. While a flow exists,
+`onUpdate` callbacks, tweens and particles run only during play. The game pauses when the
+options panel opens or the page is hidden. Enter, Space and the controller's A button
+press the screen's button; a 0.6-second guard stops a held button from skipping the
+game-over screen. Use `best: 'lower'` for games scored by time.
+
+## Effects
+
+```ts
+app.burst(position, { color: 0xffd23f, count: 24 });      // particle burst
+app.popup('+10', position, { color: '#ffd23f' });         // floating text in the world
+app.shake.add(0.4);                                        // camera shake, 0..1
+app.tweens.to(mesh.scale, { x: 1, y: 1, z: 1 }, { duration: 0.3, ease: ease.backOut });
+app.tweens.delay(2, () => spawnEnemy());                   // runs on game time
+```
+
+Tweens work on any object with number fields and support delay, repeat (including
+`Infinity`), yoyo and the curves in `ease`. Particles are drawn in one batch of up to 512;
+popups are page text, so any characters work.
+
 ## HUD
 
 ```ts
@@ -102,21 +172,32 @@ its type matches its default, so fields can be added or changed between releases
 ## What has been verified
 
 - Unit tests cover the control scheme on every device, the camera rigs, the button
-  layout, number formatting and saving.
-- `play/touch-demo` and `play/crystal-clicker` were driven in a desktop browser with
-  synthetic touches, a mouse wheel and a simulated Xbox pad: movement, look, zoom, jump,
-  picking, the options panel, HUD readouts, the upgrade sheet, buying, and saved progress.
+  layout, number formatting, saving, sound scheduling with a stand-in audio context,
+  collision and movement against real three.js geometry, game flow, tweens, particles
+  and shake.
+- The ZzFX generator in `engine/zzfx.ts` was compared with the original ZzFX Micro 1.4.0
+  on six parameter sets and produced the same samples.
+- Every push runs the render check in `smoke/`: each experience is opened in a headless
+  phone-sized Chromium with software WebGL, must draw, starts its game if it has a start
+  screen, takes taps, and must log no errors. It was shown to fail on a game that throws
+  after starting and on one that draws nothing.
+- The game-over guard was timed in headless Chromium: a press 79 ms after game over was
+  ignored and one 0.7 seconds later restarted.
 
 ## What has not
 
 - No physical phone, tablet or controller has run these. Layout on small or notched
   screens, and in portrait, is designed for but untested.
-- `Experience` itself (page assembly, renderer, loop) has no unit test; it is covered only
-  by the browser run above.
+- No sound has been listened to. The built-in effects are parameter lists written for
+  this engine, not tuned by ear, and iPhone behaviour (the silent switch, unlock timing)
+  is unconfirmed.
+- `Experience` itself (page assembly, renderer, loop) has no unit test; it is covered by
+  the render check and by the browser runs above.
 
 ## Not included
 
-- Physics, audio, model or texture loading, particles, multiplayer.
-- Game-specific settings in the options panel; it holds the standard control options.
-- A loading screen, an orientation prompt, or recovery from a lost graphics context.
+- Full rigid-body physics, positional audio, model or texture loading, multiplayer.
+- Game-specific settings in the options panel; it holds the standard options.
+- A loading screen, an orientation prompt, an error screen, or recovery from a lost
+  graphics context.
 - More than four on-screen buttons, or button remapping.
