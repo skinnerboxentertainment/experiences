@@ -82,6 +82,8 @@ export interface ControlsConfig {
   readonly look?: 'drag' | 'stick' | 'none';
   /** Up to four action buttons, most used first. */
   readonly buttons?: readonly ButtonConfig[];
+  /** One extra line for the first-run hints, such as "Tap the crystal". */
+  readonly hint?: string;
 }
 
 export interface ControlsDeps {
@@ -103,6 +105,7 @@ export interface TouchControl {
  * player's control options.
  */
 export class Controls {
+  readonly config: ControlsConfig;
   readonly moveStick: Joystick | null;
   readonly aimStick: Joystick | null;
   readonly touchButtons: readonly TouchControl[];
@@ -119,6 +122,8 @@ export class Controls {
   private pendingZoom = 1;
   private lookValue: Vec2 = ZERO;
   private zoomValue = 1;
+  private actedValue = false;
+  private tapped = false;
 
   constructor(deps: ControlsDeps, config: ControlsConfig = {}) {
     const { router, keyboard, gamepads, options } = deps;
@@ -132,6 +137,7 @@ export class Controls {
       throw new Error('Button ids must be unique');
     }
     this.deps = deps;
+    this.config = config;
 
     const moveSide = (): Side => (options.get('leftHanded') ? 'right' : 'left');
     const actionSide = (): Side => (options.get('leftHanded') ? 'left' : 'right');
@@ -153,6 +159,7 @@ export class Controls {
         : null;
     const gestures = new GestureSurface({
       onTap: (tap) => {
+        this.tapped = true;
         for (const listener of [...this.tapListeners]) listener(tap);
       },
       onLongPress: (point) => {
@@ -241,6 +248,27 @@ export class Controls {
     return this.zoomValue;
   }
 
+  /** True if the player moved, looked, zoomed, tapped or pressed a button this frame. */
+  get acted(): boolean {
+    return this.actedValue;
+  }
+
+  /**
+   * The device the player is using: whichever was touched, typed on or pressed most
+   * recently, or before any input, a guess from the screen type.
+   */
+  get device(): 'touch' | 'keyboard' | 'gamepad' {
+    const latest = latestDevice({
+      pointer: this.deps.router.lastDownTime,
+      keyboard: this.deps.keyboard.lastActiveAt,
+      gamepad: this.deps.gamepads.lastActiveAt,
+    });
+    if (latest === 'keyboard' || latest === 'gamepad') return latest;
+    if (latest === 'pointer') return 'touch';
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    return coarse ? 'touch' : 'keyboard';
+  }
+
   /** True while on-screen controls should be drawn. */
   get touchVisible(): boolean {
     if (!this.moveStick && !this.aimStick && this.touchButtons.length === 0) return false;
@@ -299,6 +327,16 @@ export class Controls {
     };
     this.zoomValue =
       this.pendingZoom * Math.exp((this.zoomIn() - this.zoomOut()) * TRIGGER_ZOOM * dt);
+    const move = this.actions.axis('move');
+    this.actedValue =
+      this.tapped ||
+      Math.hypot(move.x, move.y) > 0.2 ||
+      Math.hypot(aim.x, aim.y) > 0.2 ||
+      this.lookValue.x !== 0 ||
+      this.lookValue.y !== 0 ||
+      Math.abs(this.zoomValue - 1) > 1e-3 ||
+      this.touchButtons.some(({ config: button }) => this.actions.button(button.id).pressed);
+    this.tapped = false;
     this.dragX = 0;
     this.dragY = 0;
     this.pendingZoom = 1;

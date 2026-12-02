@@ -47,6 +47,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
 .xp-flow-lines { margin: 0; white-space: pre-line; color: #c3cfdb; font-size: 16px; }
 .xp-flow-lines:empty { display: none; }
 .xp-flow-button { min-height: 56px; min-width: 200px; font-size: 18px; border-color: #4cc2ff; }
+.xp-hints { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 18px; border-radius: 12px;
+  background: rgba(16, 20, 24, 0.78); font-size: 15px; text-align: center; pointer-events: none;
+  max-width: calc(100% - 48px); }
+.xp-hints[hidden] { display: none; }
+.xp-hint-ring { position: absolute; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%;
+  border: 2px dashed rgba(255, 255, 255, 0.45); display: flex; align-items: center; justify-content: center;
+  font-weight: 600; color: rgba(255, 255, 255, 0.8); pointer-events: none; }
 .xp-gear { position: absolute; top: calc(8px + env(safe-area-inset-top));
   right: calc(8px + env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 50%;
   border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(40, 50, 62, 0.8); color: inherit;

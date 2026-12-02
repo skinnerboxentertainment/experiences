@@ -58,6 +58,7 @@ for (const slug of slugs) {
     const canvas = page.locator('canvas.xp-canvas');
     await expect(canvas).toBeVisible();
     await expect.poll(() => canvasColours(page), { timeout: 10_000 }).toBeGreaterThan(2);
+    await expect(page.locator('.xp-boot')).toHaveCount(0);
 
     // Start the game if it has a start screen.
     const start = page.locator('.xp-flow-button');
@@ -83,3 +84,69 @@ for (const slug of slugs) {
     expect(errors).toEqual([]);
   });
 }
+
+test('the loading screen shows the title until the first frame', async ({ page }) => {
+  // Hold the engine back so the loading screen can be seen.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/assets\/engine-.*\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  // 'commit': the load event cannot fire while the engine is held.
+  await page.goto('./play/touch-demo/', { waitUntil: 'commit' });
+  await expect(page.locator('.xp-boot-title')).toHaveText('Touch demo');
+  await expect(page.locator('.xp-boot-spin')).toBeVisible();
+  release();
+  await expect(page.locator('.xp-boot')).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('an uncaught error shows the error screen, which can be dismissed', async ({ page }) => {
+  await page.goto('./play/touch-demo/');
+  await expect(page.locator('.xp-boot')).toHaveCount(0, { timeout: 10_000 });
+  await page.evaluate(() => {
+    setTimeout(() => {
+      throw new Error('planted failure');
+    });
+  });
+  const screen = page.locator('.xp-error');
+  await expect(screen).toBeVisible();
+  await expect(screen).toContainText('planted failure');
+  await expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible();
+  await screen.getByRole('button', { name: 'Keep playing' }).tap();
+  await expect(screen).toHaveCount(0);
+});
+
+test('control hints show on the first visit for a touch screen, and not again', async ({ page }) => {
+  await page.goto('./play/touch-demo/');
+  const hints = page.locator('.xp-hints');
+  await expect(hints).toBeVisible({ timeout: 10_000 });
+  await expect(hints).toContainText('Left thumb: move');
+  await expect(hints).toContainText('Tap a sphere to switch it');
+  await expect(page.locator('.xp-hint-ring')).toHaveText('Move');
+
+  // Acting dismisses them once they have been up for a moment.
+  const box = await page.locator('canvas.xp-canvas').boundingBox();
+  if (!box) throw new Error('canvas has no size');
+  await page.waitForTimeout(1600);
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 3);
+  await expect(hints).toBeHidden();
+  await expect(page.locator('.xp-hint-ring')).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator('.xp-boot')).toHaveCount(0, { timeout: 10_000 });
+  await page.waitForTimeout(1000);
+  await expect(hints).toBeHidden();
+});
+
+test('hints wait for play to start in a game with a start screen', async ({ page }) => {
+  await page.goto('./play/coin-rush/');
+  const start = page.locator('.xp-flow-button');
+  await expect(start).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(500);
+  await expect(page.locator('.xp-hints')).toBeHidden();
+  await start.tap();
+  await expect(page.locator('.xp-hints')).toContainText('Left thumb: move');
+});

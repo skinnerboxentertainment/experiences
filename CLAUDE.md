@@ -1,8 +1,8 @@
 # Experiences
 
 A static site of small three.js experiences built for phones first. Every push to `main`
-runs `npm run check` and the render check, and if both pass, deploys the whole site to
-GitHub Pages:
+runs `npm run check` (which includes a 180 KB per-page download limit) and the render
+check, and if both pass, deploys the whole site to GitHub Pages:
 
 - Gallery: https://skinnerboxentertainment.github.io/experiences/
 - One experience: https://skinnerboxentertainment.github.io/experiences/play/<slug>/
@@ -45,6 +45,12 @@ Nothing else needs editing: the build and the gallery discover the new folder.
   that walk on a level use `app.collision` and a mover rather than hand-written ground
   checks.
 - **Sounds are code, not files.** Use the built-in effects or a ZzFX parameter list.
+- **Say how to play through the engine.** Put the game's one-line instruction in
+  `controls({ hint })` or `flow({ hint })`, not in a toast; the engine words the control
+  hints for the player's device and shows them once.
+- **Stay under the size limit.** `npm run check` fails if a page downloads more than
+  180 KB of gzipped JavaScript. Load anything large (a physics engine, models) with a
+  dynamic `import()` only in the experience that needs it.
 - **Phones first.** Design for a thumb on a touchscreen, in portrait or landscape, on a
   mobile connection. Keyboard and controller come free from the control scheme; never
   make them required.
@@ -77,6 +83,6 @@ smoke/              render check run before every deploy
 | --- | --- |
 | `npm run new -- <slug> "<Title>" "<Description>"` | Scaffold a new experience |
 | `npm run dev` | Dev server on port 5173; experiences are at `/play/<slug>/` |
-| `npm run check` | Typecheck, lint, unit tests, production build into `site/` |
+| `npm run check` | Typecheck, lint, unit tests, production build into `site/`, size limit |
 | `npm run smoke` | Build, then render-check every experience in headless Chromium (first run: `npx playwright install chromium`) |
 | `npm run preview` | Serve the built `site/` on port 4173 |

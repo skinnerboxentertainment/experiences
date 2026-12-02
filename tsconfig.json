@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["kit", "engine", "templates", "test", "play", "gallery", "smoke", "playwright.config.ts"]
+  "include": ["kit", "engine", "build", "templates", "test", "play", "gallery", "smoke", "playwright.config.ts", "vite.config.ts"]
 }

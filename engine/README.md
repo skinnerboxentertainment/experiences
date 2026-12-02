@@ -46,6 +46,12 @@ app.start();
 - Sound that unlocks on the player's first touch, click or key, and goes quiet while the
   page is hidden.
 - `app.hud` for interface, `app.save` for progress, `app.pick` for tapping 3D objects.
+- A loading screen with the page's title while the engine downloads, and an error screen
+  with Reload if anything throws. Both are added to each page at build time, so they work
+  before the engine has loaded.
+- Control hints on the first visit, worded for the device in hand (touch, keyboard or
+  controller), with a ring showing where the move stick is on touch screens. They show
+  once play starts and clear after the player acts or after 7 seconds.
 - `#debug` on the URL draws every live touch with the control that owns it.
 
 ## Choosing controls and a camera
@@ -70,6 +76,9 @@ app.start();
 | Puzzle, board, drag-and-drop | `move: 'none', look: 'none'`; `onTap`, `onDrag` + `app.pick` | `app.topDownRig`, or place `app.camera` yourself |
 | Viewer, showcase | `move: 'none', look: 'drag'` | `app.orbitRig` |
 | One-button, runner | `move: 'none', look: 'none'`, one button | Place `app.camera` yourself |
+
+Add `hint: 'Tap the crystal'` to `controls` for one game-specific line in the first-run
+hints.
 
 Up to four buttons, most used first; they cluster in the bottom corner opposite the move
 stick and take touches ahead of a stick sharing that corner. Rigs made through `app` are
@@ -183,14 +192,24 @@ its type matches its default, so fields can be added or changed between releases
   after starting and on one that draws nothing.
 - The game-over guard was timed in headless Chromium: a press 79 ms after game over was
   ignored and one 0.7 seconds later restarted.
+- The render check also covers the loading screen (shown while the engine is held back,
+  gone after the first frame), the error screen (shown for an uncaught error, dismissible)
+  and the hints (shown on a first visit, cleared by a tap, not shown after a reload; in a
+  game with a start screen, only after Play). The hints test was shown to fail when the
+  "seen" flag is not saved.
+- Every build checks that no page downloads more than 180 KB of gzipped JavaScript
+  (`scripts/size.js`); each experience page was about 153 KB when the check was added.
+- The repository owner played the three examples on one phone (model and browser not
+  recorded): sound and vibration worked, and the controls and layout held up.
 
 ## What has not
 
-- No physical phone, tablet or controller has run these. Layout on small or notched
-  screens, and in portrait, is designed for but untested.
-- No sound has been listened to. The built-in effects are parameter lists written for
-  this engine, not tuned by ear, and iPhone behaviour (the silent switch, unlock timing)
-  is unconfirmed.
+- Only one phone has run these. Vibration working suggests it was Android, so iPhone
+  behaviour (sound unlock timing, the silent switch) is unconfirmed. Tablets, small or
+  notched screens, and a physical controller are untested.
+- The built-in sound effects were written for this engine and have been heard on one
+  phone, but not tuned by ear.
+- The first-run hints and the loading screen have not been seen on a real phone.
 - `Experience` itself (page assembly, renderer, loop) has no unit test; it is covered by
   the render check and by the browser runs above.
 
@@ -198,6 +217,6 @@ its type matches its default, so fields can be added or changed between releases
 
 - Full rigid-body physics, positional audio, model or texture loading, multiplayer.
 - Game-specific settings in the options panel; it holds the standard options.
-- A loading screen, an orientation prompt, an error screen, or recovery from a lost
+- An orientation prompt, a progress bar on the loading screen, or recovery from a lost
   graphics context.
 - More than four on-screen buttons, or button remapping.

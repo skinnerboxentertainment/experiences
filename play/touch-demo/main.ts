@@ -49,6 +49,7 @@ const controls = app.controls({
   move: 'stick',
   look: 'drag',
   buttons: [{ id: 'jump', label: 'JUMP', key: 'Space', pad: 'a' }],
+  hint: 'Tap a sphere to switch it',
 });
 const rig = app.orbitRig({ target: player.position });
 
@@ -83,7 +84,6 @@ app.onUpdate((dt) => {
   player.position.set(body.position.x, body.position.y + 0.8, body.position.z);
 });
 
-app.hud.toast('Drag to look. Pinch to zoom. Tap a sphere.', 4000);
 app.start();
 
 // Lets a dev-server smoke test read game state from the console.

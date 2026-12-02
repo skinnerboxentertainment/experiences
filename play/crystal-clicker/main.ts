@@ -22,7 +22,7 @@ const crystal = new THREE.Mesh(
 );
 app.scene.add(crystal);
 
-const controls = app.controls({ move: 'none', look: 'drag' });
+const controls = app.controls({ move: 'none', look: 'drag', hint: 'Tap the crystal for shards' });
 const rig = app.orbitRig({
   target: crystal.position,
   distance: 7,
@@ -90,7 +90,6 @@ app.onUpdate((dt) => {
   });
 });
 
-app.hud.toast('Tap the crystal', 3000);
 app.start();
 
 // Lets a dev-server smoke test read game state from the console.

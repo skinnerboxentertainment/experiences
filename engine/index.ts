@@ -26,6 +26,7 @@ export {
   type ScreenPoint,
 } from './experience.js';
 export { GameFlow, type FlowConfig, type FlowState } from './flow.js';
+export { controlHints, keyLabel, type HintDevice } from './hints.js';
 export {
   Hud,
   formatNumber,

@@ -9,6 +9,7 @@ import {
   mountDebugOverlay,
   mountJoystickView,
   mountOptionsPanel,
+  safeLocalStorage,
   toNdc,
   type OptionsPanel,
   type View,
@@ -20,6 +21,7 @@ import { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
 import { Controls, type ControlsConfig } from './controls.js';
 import { GameFlow, type FlowConfig } from './flow.js';
 import { FlowView } from './flow-view.js';
+import { HintsView, controlHints, stickRingCentre } from './hints.js';
 import { Hud } from './hud.js';
 import { Particles, type BurstOptions } from './particles.js';
 import { Popups, type PopupOptions } from './popups.js';
@@ -41,6 +43,9 @@ const MAX_FRAME_SECONDS = 0.05;
 const AUTOSAVE_SECONDS = 10;
 /** Natural-log zoom per unit of mouse-wheel delta. */
 const WHEEL_ZOOM = 0.001;
+/** First-run hints stay at least this long, and at most the longer time without input. */
+const HINT_MIN_SECONDS = 1.5;
+const HINT_MAX_SECONDS = 7;
 /** Milliseconds after a screen change before a held button can press the new screen's button. */
 const CONFIRM_GUARD_MS = 600;
 
@@ -98,6 +103,11 @@ export class Experience {
   private popupLayer: Popups | null = null;
   private gameFlow: GameFlow | null = null;
   private flowChangedAt = 0;
+  private readonly hints: HintsView;
+  private hintsState: 'pending' | 'showing' | 'done' = 'pending';
+  private hintSeconds = 0;
+  private hintActed = false;
+  private readySent = false;
   private previous = 0;
   private sinceSave = 0;
 
@@ -162,6 +172,9 @@ export class Experience {
     gear.addEventListener('click', () => {
       this.toggleOptions();
     });
+
+    this.hints = new HintsView(this.stage);
+    if (readFlag(`${config.storageKey}.hints`)) this.hintsState = 'done';
 
     const debug = new URLSearchParams(location.search).has('debug') || location.hash === '#debug';
     this.debugOverlay = debug ? mountDebugOverlay(this.stage, this.input.router) : null;
@@ -337,6 +350,8 @@ export class Experience {
       flow.confirm();
     }
 
+    this.updateHints(dt, view, !flow || flow.playing);
+
     if (!flow || flow.playing) {
       this.tweens.update(dt);
       for (const update of [...this.updaters]) update(dt, now);
@@ -351,10 +366,46 @@ export class Experience {
     for (const overlay of this.controlViews) overlay.update(view);
     this.debugOverlay?.update(view);
     this.renderer.render(this.scene, this.camera);
+    if (!this.readySent) {
+      // Tells the page's loading screen (added at build time) that the first frame is up.
+      this.readySent = true;
+      document.dispatchEvent(new Event('xp:ready'));
+    }
 
     this.sinceSave += dt;
     if (this.sinceSave >= AUTOSAVE_SECONDS) this.saveAll();
   };
+
+  /** Shows the control hints once per experience, during play, until the player gets going. */
+  private updateHints(dt: number, view: ViewSize, playing: boolean): void {
+    const scheme = this.scheme;
+    if (this.hintsState === 'done' || !scheme) return;
+    if (!playing || this.optionsPanel.isOpen) {
+      if (this.hintsState === 'showing') this.hints.hide();
+      return;
+    }
+    this.hintsState = 'showing';
+    this.hintSeconds += dt;
+    if (scheme.acted) this.hintActed = true;
+    if (this.hintSeconds >= HINT_MAX_SECONDS || (this.hintActed && this.hintSeconds >= HINT_MIN_SECONDS)) {
+      this.hints.hide();
+      this.hintsState = 'done';
+      writeFlag(`${this.storageKey}.hints`);
+      return;
+    }
+    const device = scheme.device;
+    const leftHanded = this.options.get('leftHanded');
+    const rings: { x: number; y: number; label: string }[] = [];
+    if (device === 'touch' && scheme.touchVisible) {
+      if (scheme.moveStick) {
+        rings.push({ ...stickRingCentre(view, leftHanded ? 'right' : 'left'), label: 'Move' });
+      }
+      if (scheme.aimStick) {
+        rings.push({ ...stickRingCentre(view, leftHanded ? 'left' : 'right'), label: 'Aim' });
+      }
+    }
+    this.hints.show(controlHints(scheme.config, device, leftHanded), rings);
+  }
 
   private toggleOptions(): void {
     this.optionsPanel.toggle();
@@ -391,6 +442,22 @@ export class Experience {
       this.gameFlow?.pause();
     }
   };
+}
+
+function readFlag(key: string): boolean {
+  try {
+    return safeLocalStorage()?.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string): void {
+  try {
+    safeLocalStorage()?.setItem(key, '1');
+  } catch {
+    // Storage refused: the hints will show again next visit.
+  }
 }
 
 export function createExperience(config: ExperienceConfig): Experience {

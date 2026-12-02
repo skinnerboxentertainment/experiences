@@ -11,9 +11,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm run test && npm run build",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build && npm run size",
     "new": "node scripts/new.js",
-    "smoke": "vite build && playwright test"
+    "smoke": "vite build && playwright test",
+    "size": "node scripts/size.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

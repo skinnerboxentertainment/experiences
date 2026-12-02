@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { injectBoot } from './build/boot.js';
 
 const root = import.meta.dirname;
 
@@ -10,9 +11,23 @@ const experiences = readdirSync(resolve(root, 'play'), { withFileTypes: true })
   .map((entry) => entry.name)
   .filter((slug) => existsSync(resolve(root, 'play', slug, 'index.html')));
 
+/** Adds the loading and error screens to every experience page, in dev and in the build. */
+function bootScreens(): Plugin {
+  return {
+    name: 'experience-boot-screens',
+    transformIndexHtml: {
+      order: 'pre',
+      handler(html, context) {
+        return context.path.replace(/\\/g, '/').startsWith('/play/') ? injectBoot(html) : html;
+      },
+    },
+  };
+}
+
 export default defineConfig({
   // Relative asset URLs, so the site works from any path (GitHub Pages serves it under /experiences/).
   base: './',
+  plugins: [bootScreens()],
   build: {
     outDir: 'site',
     emptyOutDir: true,

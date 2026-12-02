@@ -283,6 +283,44 @@ describe('Controls', () => {
     });
   });
 
+  describe('acted', () => {
+    it('is false while idle and true for one frame per action', () => {
+      const { controls, keys, step } = rig({ buttons: [JUMP] });
+      step(0);
+      expect(controls.acted).toBe(false);
+
+      step(16, raw('down', 1, 400, 100, 16), raw('up', 1, 400, 100, 60));
+      expect(controls.acted).toBe(true);
+      step(32);
+      expect(controls.acted).toBe(false);
+
+      keys.emit('keydown', { code: 'Space' });
+      step(48);
+      expect(controls.acted).toBe(true);
+      keys.emit('keyup', { code: 'Space' });
+      step(64);
+      expect(controls.acted).toBe(false);
+
+      keys.emit('keydown', { code: 'KeyD' });
+      step(80);
+      expect(controls.acted).toBe(true);
+    });
+  });
+
+  describe('device', () => {
+    it('follows the most recent input', () => {
+      const { controls, keys, state, step } = rig();
+      state.clock = 10;
+      keys.emit('keydown', { code: 'KeyW' });
+      expect(controls.device).toBe('keyboard');
+      step(20, raw('down', 1, 400, 100, 20));
+      expect(controls.device).toBe('touch');
+      state.pads = [pad({ pressed: [0] })];
+      step(30);
+      expect(controls.device).toBe('gamepad');
+    });
+  });
+
   it('releases the router and stops following options on dispose', () => {
     const { controls, options, router, step } = rig({ buttons: [JUMP] });
     controls.dispose();
