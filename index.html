@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Experiences</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        background: #101418;
+        color: #dfe7ef;
+        font: 16px/1.5 system-ui, sans-serif;
+      }
+      main {
+        max-width: 640px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 20px;
+        font-size: 28px;
+      }
+      #list {
+        display: grid;
+        gap: 12px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      #list a {
+        display: block;
+        padding: 16px;
+        border: 1px solid #2a3442;
+        border-radius: 12px;
+        background: #171d24;
+        color: inherit;
+        text-decoration: none;
+      }
+      #list a:hover,
+      #list a:focus-visible {
+        border-color: #4cc2ff;
+      }
+      #list strong {
+        display: block;
+        font-size: 18px;
+      }
+      #list span {
+        color: #9aa9b8;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Experiences</h1>
+      <ul id="list"></ul>
+    </main>
+    <script type="module" src="./gallery/main.ts"></script>
+  </body>
+</html>
