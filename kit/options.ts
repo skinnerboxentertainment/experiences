@@ -68,7 +68,8 @@ function sanitize(spec: OptionSpec, raw: unknown): OptionValue | undefined {
   }
 }
 
-function defaultStorage(): StorageLike | null {
+/** `localStorage`, or null where it is missing or access is refused. */
+export function safeLocalStorage(): StorageLike | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
@@ -96,7 +97,7 @@ export class Options<S extends OptionSchema> {
       this.storageKey === null
         ? null
         : config.storage === undefined
-          ? defaultStorage()
+          ? safeLocalStorage()
           : config.storage;
     const saved = this.load();
     for (const [key, spec] of Object.entries(schema)) {

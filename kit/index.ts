@@ -49,6 +49,7 @@ export {
 export {
   Options,
   defineOptions,
+  safeLocalStorage,
   type ChoiceSpec,
   type OptionSchema,
   type OptionSpec,

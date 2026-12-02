@@ -36,8 +36,8 @@ renderer.setAnimationLoop(() => {
 });
 ```
 
-`play/touch-demo/main.ts` is a complete three.js example. Add `#debug` to its URL to draw
-every live pointer with its owner.
+Experiences normally use this through [engine/](../engine/README.md), which assembles
+it with three.js. `engine/controls.ts` is a complete example of wiring the pieces together.
 
 ## How it fits together
 

@@ -1,0 +1,51 @@
+const STYLE_ID = 'xp-styles';
+
+const CSS = `
+html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
+.xp-stage { position: fixed; inset: 0; height: 100dvh; overflow: hidden;
+  color: #dfe7ef; font: 14px/1.4 system-ui, sans-serif; }
+.xp-canvas { display: block; width: 100%; height: 100%; }
+.xp-layer, .xp-hud { position: absolute; inset: 0; pointer-events: none; }
+.xp-hud { display: flex; flex-direction: column; align-items: center; box-sizing: border-box;
+  padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
+.xp-stats { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 8px;
+  max-width: calc(100% - 56px); }
+.xp-stat { display: flex; flex-direction: column; min-width: 72px; padding: 6px 10px;
+  border-radius: 10px; background: rgba(16, 20, 24, 0.7); }
+.xp-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #9aa9b8; }
+.xp-stat-value { font-size: 18px; font-variant-numeric: tabular-nums; }
+.xp-toasts { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 8px; }
+.xp-toast { padding: 6px 14px; border-radius: 16px; background: rgba(16, 20, 24, 0.85); }
+.xp-bar { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  pointer-events: auto; }
+.xp-bar:empty { display: none; }
+.xp-button { min-height: 44px; padding: 0 18px; border-radius: 10px; color: inherit; font: inherit;
+  font-weight: 600; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(40, 50, 62, 0.92);
+  touch-action: manipulation; }
+.xp-button:disabled { opacity: 0.45; }
+.xp-button[aria-expanded="true"] { border-color: #4cc2ff; }
+.xp-sheet { position: absolute; left: 8px; right: 8px; max-width: 520px; margin: 0 auto;
+  bottom: calc(64px + env(safe-area-inset-bottom)); max-height: 50%; overflow-y: auto;
+  box-sizing: border-box; padding: 12px; border-radius: 12px; pointer-events: auto;
+  border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(16, 20, 24, 0.94); }
+.xp-sheet[hidden] { display: none; }
+.xp-sheet-title { display: block; margin-bottom: 4px; font-size: 16px; }
+.xp-item { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.xp-item-text { display: flex; flex-direction: column; min-width: 0; }
+.xp-item-detail { color: #9aa9b8; }
+.xp-gear { position: absolute; top: calc(8px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right)); width: 44px; height: 44px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(40, 50, 62, 0.8); color: inherit;
+  font-size: 20px; touch-action: manipulation; }
+`;
+
+/** Adds the engine's stylesheet to the page once. */
+export function injectStyles(): void {
+  if (document.getElementById(STYLE_ID)) return;
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = CSS;
+  document.head.append(style);
+}

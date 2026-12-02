@@ -1,0 +1,275 @@
+import * as THREE from 'three';
+import {
+  ActionMap,
+  Gamepads,
+  InputSystem,
+  Keyboard,
+  Options,
+  mountButtonView,
+  mountDebugOverlay,
+  mountJoystickView,
+  mountOptionsPanel,
+  toNdc,
+  type OptionsPanel,
+  type View,
+  type ViewSize,
+} from '../kit/index.js';
+import { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
+import { Controls, type ControlsConfig } from './controls.js';
+import { Hud } from './hud.js';
+import {
+  OrbitRig,
+  TopDownRig,
+  type OrbitRigConfig,
+  type Rig,
+  type TopDownRigConfig,
+} from './rigs.js';
+import { createSave, type Save, type SaveData } from './save.js';
+import { injectStyles } from './styles.js';
+
+/** Longest step handed to game logic, so a stalled tab does not teleport things. */
+const MAX_FRAME_SECONDS = 0.05;
+const AUTOSAVE_SECONDS = 10;
+/** Natural-log zoom per unit of mouse-wheel delta. */
+const WHEEL_ZOOM = 0.001;
+
+export interface ExperienceConfig {
+  /** Prefix for everything this experience stores in the browser. Use the folder's slug. */
+  readonly storageKey: string;
+  /** Scene background colour. Default 0x101418. */
+  readonly background?: number;
+  /** Vertical field of view in degrees. Default 55. */
+  readonly fov?: number;
+  /** Element to build the experience in. Default `document.body`. */
+  readonly mount?: HTMLElement;
+}
+
+export interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * A running three.js experience with its page, input, options, HUD and frame loop
+ * already assembled. Add objects to `scene`, choose a control scheme and a camera rig,
+ * register per-frame logic with `onUpdate`, then call `start`.
+ */
+export class Experience {
+  readonly stage: HTMLElement;
+  readonly canvas: HTMLCanvasElement;
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly input: InputSystem;
+  readonly keyboard = new Keyboard();
+  readonly gamepads: Gamepads;
+  /** The player's control settings, saved in the browser. */
+  readonly options: ControlOptions;
+  readonly hud: Hud;
+  readonly optionsPanel: OptionsPanel;
+  private readonly controlsLayer: HTMLElement;
+  private readonly menu: ActionMap<'menu'>;
+  private readonly debugOverlay: View | null;
+  private readonly storageKey: string;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pickPoint = new THREE.Vector2();
+  private readonly size = new THREE.Vector2();
+  private readonly updaters = new Set<(dt: number, now: number) => void>();
+  private readonly rigs: Rig[] = [];
+  private readonly saves: Save<SaveData>[] = [];
+  private readonly controlViews: View[] = [];
+  private scheme: Controls | null = null;
+  private previous = 0;
+  private sinceSave = 0;
+
+  constructor(config: ExperienceConfig) {
+    injectStyles();
+    this.storageKey = config.storageKey;
+
+    this.stage = document.createElement('div');
+    this.stage.className = 'xp-stage';
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'xp-canvas';
+    this.controlsLayer = document.createElement('div');
+    this.controlsLayer.className = 'xp-layer';
+    this.stage.append(this.canvas, this.controlsLayer);
+    (config.mount ?? document.body).append(this.stage);
+    this.hud = new Hud(this.stage);
+
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.scene.background = new THREE.Color(config.background ?? 0x101418);
+    this.camera = new THREE.PerspectiveCamera(config.fov ?? 55, 1, 0.1, 500);
+
+    this.input = new InputSystem(this.canvas);
+    const options: ControlOptions = new Options(CONTROL_OPTIONS, {
+      storageKey: `${config.storageKey}.controls`,
+    });
+    this.options = options;
+    this.gamepads = new Gamepads({ deadZone: () => options.get('deadZone') });
+    this.gamepads.onConnect = (pad) => {
+      const name = { xbox: 'Xbox controller', standard: 'Controller', unsupported: 'Unsupported controller' };
+      this.hud.toast(`${name[pad.kind]} connected`);
+    };
+    this.gamepads.onDisconnect = () => {
+      this.hud.toast('Controller disconnected');
+    };
+    this.menu = new ActionMap<'menu'>().bindButton(
+      'menu',
+      this.keyboard.key('Escape'),
+      this.gamepads.button('menu'),
+    );
+
+    const gear = document.createElement('button');
+    gear.type = 'button';
+    gear.className = 'xp-gear';
+    gear.textContent = '⚙';
+    gear.setAttribute('aria-label', 'Control options');
+    this.stage.append(gear);
+    this.optionsPanel = mountOptionsPanel(this.stage, options, 'Control options');
+    gear.addEventListener('click', () => {
+      this.optionsPanel.toggle();
+    });
+
+    const debug = new URLSearchParams(location.search).has('debug') || location.hash === '#debug';
+    this.debugOverlay = debug ? mountDebugOverlay(this.stage, this.input.router) : null;
+
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    document.addEventListener('visibilitychange', this.onVisibility);
+  }
+
+  /** Size of the drawing area in CSS pixels. */
+  get view(): ViewSize {
+    return { width: this.canvas.clientWidth, height: this.canvas.clientHeight };
+  }
+
+  /** Sets up the control scheme. Call once. */
+  controls(config: ControlsConfig = {}): Controls {
+    if (this.scheme) throw new Error('controls() was already called for this experience');
+    const scheme = new Controls(
+      {
+        router: this.input.router,
+        keyboard: this.keyboard,
+        gamepads: this.gamepads,
+        options: this.options,
+      },
+      config,
+    );
+    for (const stick of [scheme.moveStick, scheme.aimStick]) {
+      if (stick) this.controlViews.push(mountJoystickView(this.controlsLayer, stick));
+    }
+    for (const { config: button, button: touch } of scheme.touchButtons) {
+      this.controlViews.push(mountButtonView(this.controlsLayer, touch, button.label));
+    }
+    this.scheme = scheme;
+    return scheme;
+  }
+
+  /** A camera that circles `target`; updated automatically after game logic each frame. */
+  orbitRig(config: OrbitRigConfig): OrbitRig {
+    const rig = new OrbitRig(this.camera, config);
+    this.rigs.push(rig);
+    return rig;
+  }
+
+  /** A camera that looks down on `target`; updated automatically after game logic each frame. */
+  topDownRig(config: TopDownRigConfig): TopDownRig {
+    const rig = new TopDownRig(this.camera, config);
+    this.rigs.push(rig);
+    return rig;
+  }
+
+  /**
+   * Game state that survives a reload. It is stored every few seconds and whenever the
+   * page is hidden; call `save()` on the result after anything that must not be lost.
+   */
+  save<T extends SaveData>(defaults: T): Save<T> {
+    const save = createSave(`${this.storageKey}.save`, defaults);
+    this.saves.push(save);
+    return save;
+  }
+
+  /** Runs `update` every frame with the step in seconds. Returns a function that stops it. */
+  onUpdate(update: (dt: number, now: number) => void): () => void {
+    this.updaters.add(update);
+    return () => {
+      this.updaters.delete(update);
+    };
+  }
+
+  /** The nearest of `objects` (or their descendants) under a screen point such as a tap, or null. */
+  pick(point: ScreenPoint, objects: readonly THREE.Object3D[]): THREE.Intersection | null {
+    const ndc = toNdc(point.x, point.y, this.view);
+    this.pickPoint.set(ndc.x, ndc.y);
+    this.raycaster.setFromCamera(this.pickPoint, this.camera);
+    return this.raycaster.intersectObjects([...objects], true)[0] ?? null;
+  }
+
+  start(): void {
+    this.previous = performance.now();
+    this.renderer.setAnimationLoop(this.frame);
+  }
+
+  dispose(): void {
+    this.renderer.setAnimationLoop(null);
+    this.saveAll();
+    this.canvas.removeEventListener('wheel', this.onWheel);
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.scheme?.dispose();
+    this.input.dispose();
+    this.keyboard.dispose();
+    this.renderer.dispose();
+    this.stage.remove();
+  }
+
+  private readonly frame = (): void => {
+    const now = performance.now();
+    const dt = Math.min((now - this.previous) / 1000, MAX_FRAME_SECONDS);
+    this.previous = now;
+    const view = this.view;
+    this.resize(view);
+
+    this.input.update(now);
+    this.gamepads.update(now);
+    this.menu.update();
+    if (this.menu.button('menu').justPressed) this.optionsPanel.toggle();
+    this.scheme?.update(dt);
+
+    for (const update of [...this.updaters]) update(dt, now);
+    for (const rig of this.rigs) rig.update(dt);
+
+    this.controlsLayer.style.display = this.scheme?.touchVisible ? 'block' : 'none';
+    for (const overlay of this.controlViews) overlay.update(view);
+    this.debugOverlay?.update(view);
+    this.renderer.render(this.scene, this.camera);
+
+    this.sinceSave += dt;
+    if (this.sinceSave >= AUTOSAVE_SECONDS) this.saveAll();
+  };
+
+  private resize(view: ViewSize): void {
+    this.renderer.getSize(this.size);
+    if (view.height === 0 || (this.size.x === view.width && this.size.y === view.height)) return;
+    this.renderer.setSize(view.width, view.height, false);
+    this.camera.aspect = view.width / view.height;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private saveAll(): void {
+    this.sinceSave = 0;
+    for (const save of this.saves) save.save();
+  }
+
+  private readonly onWheel = (event: WheelEvent): void => {
+    event.preventDefault();
+    this.scheme?.addZoom(Math.exp(-event.deltaY * WHEEL_ZOOM));
+  };
+
+  private readonly onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') this.saveAll();
+  };
+}
+
+export function createExperience(config: ExperienceConfig): Experience {
+  return new Experience(config);
+}

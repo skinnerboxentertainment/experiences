@@ -4,61 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Touch demo</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #101418;
-      }
-      #stage {
-        position: fixed;
-        inset: 0;
-        height: 100dvh;
-      }
-      #scene {
-        display: block;
-        width: 100%;
-        height: 100%;
-      }
-      #status {
-        position: absolute;
-        top: calc(12px + env(safe-area-inset-top));
-        left: calc(12px + env(safe-area-inset-left));
-        right: calc(68px + env(safe-area-inset-right));
-        color: #dfe7ef;
-        font: 14px/1.4 system-ui, sans-serif;
-        pointer-events: none;
-      }
-      #controls {
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
-      }
-      #options-button {
-        position: absolute;
-        top: calc(8px + env(safe-area-inset-top));
-        right: calc(8px + env(safe-area-inset-right));
-        width: 44px;
-        height: 44px;
-        border: 1px solid rgba(255, 255, 255, 0.3);
-        border-radius: 50%;
-        background: rgba(255, 255, 255, 0.1);
-        color: #dfe7ef;
-        font-size: 20px;
-      }
-    </style>
   </head>
   <body>
-    <div id="stage">
-      <canvas id="scene"></canvas>
-      <div id="controls"></div>
-      <button id="options-button" type="button" aria-label="Control options">&#9881;</button>
-      <div id="status">
-        Bottom-left: move. Drag: look. Pinch: zoom. Tap a sphere. Double-tap: reset camera.
-      </div>
-    </div>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

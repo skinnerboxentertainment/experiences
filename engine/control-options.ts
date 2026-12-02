@@ -1,0 +1,35 @@
+import { defineOptions, type Options } from '../kit/index.js';
+
+/** The control settings every experience offers behind its gear button. */
+export const CONTROL_OPTIONS = defineOptions({
+  lookSensitivity: {
+    type: 'range',
+    label: 'Look sensitivity',
+    default: 1,
+    min: 0.25,
+    max: 3,
+    step: 0.25,
+  },
+  invertY: { type: 'toggle', label: 'Invert look up/down', default: false },
+  leftHanded: { type: 'toggle', label: 'Left-handed layout', default: false },
+  deadZone: {
+    type: 'range',
+    label: 'Stick dead zone',
+    default: 0.15,
+    min: 0,
+    max: 0.4,
+    step: 0.05,
+  },
+  touchControls: {
+    type: 'choice',
+    label: 'On-screen controls',
+    default: 'auto',
+    choices: [
+      { value: 'auto', label: 'Automatic' },
+      { value: 'always', label: 'Always' },
+      { value: 'never', label: 'Never' },
+    ],
+  },
+});
+
+export type ControlOptions = Options<typeof CONTROL_OPTIONS>;
