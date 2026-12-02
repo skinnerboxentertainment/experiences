@@ -51,6 +51,7 @@ export function controlHints(config: ControlsConfig, device: HintDevice, leftHan
   switch (device) {
     case 'touch':
       if (move === 'stick') lines.push(`${moveThumb}: move`);
+      if (move === 'dpad') lines.push(`${moveThumb}: D-pad`);
       if (look === 'stick') lines.push(`${aimThumb}: aim`);
       if (look === 'drag') lines.push('Drag: look around');
       if (look !== 'none') lines.push('Pinch: zoom');
@@ -58,6 +59,7 @@ export function controlHints(config: ControlsConfig, device: HintDevice, leftHan
       break;
     case 'keyboard':
       if (move === 'stick') lines.push('W A S D: move');
+      if (move === 'dpad') lines.push(look === 'none' ? 'Arrow keys or W A S D: move' : 'W A S D: move');
       if (look !== 'none') lines.push(`Arrow keys: ${look === 'stick' ? 'aim' : 'look'}`);
       if (look !== 'none') lines.push('Mouse wheel: zoom');
       for (const button of buttons) {
@@ -66,6 +68,7 @@ export function controlHints(config: ControlsConfig, device: HintDevice, leftHan
       break;
     case 'gamepad':
       if (move === 'stick') lines.push('Left stick: move');
+      if (move === 'dpad') lines.push('D-pad or left stick: move');
       if (look !== 'none') lines.push(`Right stick: ${look === 'stick' ? 'aim' : 'look'}`);
       if (look !== 'none') lines.push('Triggers: zoom');
       for (const button of buttons) {

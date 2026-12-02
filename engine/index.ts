@@ -14,6 +14,8 @@ export {
   Controls,
   MAX_BUTTONS,
   buttonLayout,
+  classicButtonLayout,
+  dpadArea,
   type ButtonConfig,
   type ControlsConfig,
   type ControlsDeps,

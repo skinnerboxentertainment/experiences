@@ -1,11 +1,16 @@
 import {
   ActionMap,
+  ButtonCluster,
+  DPad,
   GestureSurface,
   Joystick,
   TouchButton,
   latestDevice,
+  normalizeDirection,
+  quantizeDirection,
   type AxisSource,
   type ButtonArea,
+  type ButtonLike,
   type ButtonSource,
   type ButtonState,
   type Gamepads,
@@ -35,6 +40,19 @@ const BUTTON_SLOTS: readonly (readonly [number, number])[] = [
   [110, 225],
   [220, 195],
 ];
+/** Classic face buttons: hit radius, and spacing of the pair and the diamond from their centre. */
+const CLASSIC_RADIUS_PAIR = 54;
+const CLASSIC_RADIUS_DIAMOND = 48;
+const CLASSIC_PAIR_OFFSET = { x: 42, y: 30 };
+const CLASSIC_DIAMOND_SPACING = 66;
+/** Centre of a classic control group, measured from the side edge and the bottom. */
+const CLASSIC_CENTRE = { fromEdge: 120, fromBottom: 130 };
+const DPAD_RADIUS = 64;
+/** Classic controls are sized for screens this wide and shrink on narrower ones, to a limit. */
+const CLASSIC_DESIGN_WIDTH = 480;
+const CLASSIC_MIN_SCALE = 0.75;
+/** How far a stick or key combination must lean before it counts as a direction. */
+const DIRECTION_DEAD_ZONE = 0.3;
 const NOWHERE: ButtonArea = { x: -1e6, y: -1e6, radius: 0 };
 const ZERO: Vec2 = { x: 0, y: 0 };
 
@@ -54,6 +72,56 @@ export function buttonLayout(count: number, view: ViewSize, side: Side): ButtonA
   }));
 }
 
+/**
+ * Hit areas for `count` face buttons laid out like a classic pad: one centred, two as a
+ * diagonal pair (primary up and outward), three or four as a diamond with the primary at
+ * the bottom, then right, left and top. Neighbouring hit circles overlap slightly, so a
+ * thumb between two buttons presses both.
+ */
+export function classicButtonLayout(count: number, view: ViewSize, side: Side): ButtonArea[] {
+  if (count > MAX_BUTTONS) {
+    throw new RangeError(`At most ${MAX_BUTTONS} on-screen buttons are supported, got ${count}`);
+  }
+  const k = classicScale(view);
+  const outward = side === 'right' ? 1 : -1;
+  const cx = side === 'right' ? view.width - CLASSIC_CENTRE.fromEdge * k : CLASSIC_CENTRE.fromEdge * k;
+  const cy = view.height - CLASSIC_CENTRE.fromBottom * k;
+  const pair = CLASSIC_RADIUS_PAIR * k;
+  if (count === 1) return [{ x: cx, y: cy, radius: pair }];
+  if (count === 2) {
+    const x = CLASSIC_PAIR_OFFSET.x * k;
+    const y = CLASSIC_PAIR_OFFSET.y * k;
+    return [
+      { x: cx + outward * x, y: cy - y, radius: pair },
+      { x: cx - outward * x, y: cy + y, radius: pair },
+    ];
+  }
+  const s = CLASSIC_DIAMOND_SPACING * k;
+  const r = CLASSIC_RADIUS_DIAMOND * k;
+  const diamond: ButtonArea[] = [
+    { x: cx, y: cy + s, radius: r },
+    { x: cx + outward * s, y: cy, radius: r },
+    { x: cx - outward * s, y: cy, radius: r },
+    { x: cx, y: cy - s, radius: r },
+  ];
+  return diamond.slice(0, count);
+}
+
+/** Centre and radius of the D-pad in its bottom corner. */
+export function dpadArea(view: ViewSize, side: Side): ButtonArea {
+  const k = classicScale(view);
+  return {
+    x: side === 'left' ? CLASSIC_CENTRE.fromEdge * k : view.width - CLASSIC_CENTRE.fromEdge * k,
+    y: view.height - CLASSIC_CENTRE.fromBottom * k,
+    radius: DPAD_RADIUS * k,
+  };
+}
+
+/** Size factor for the classic controls: 1 on wide screens, smaller on narrow phones. */
+function classicScale(view: ViewSize): number {
+  return Math.min(1, Math.max(CLASSIC_MIN_SCALE, view.width / CLASSIC_DESIGN_WIDTH));
+}
+
 function inCorner(pointer: Pointer, view: ViewSize, side: Side): boolean {
   const onSide = side === 'left' ? pointer.x < view.width * 0.4 : pointer.x > view.width * 0.6;
   return onSide && pointer.y > view.height * 0.4;
@@ -70,10 +138,14 @@ export interface ButtonConfig {
 
 export interface ControlsConfig {
   /**
-   * `stick`: on-screen joystick, WASD, left stick and D-pad. `none`: no movement input.
-   * Default `stick`.
+   * `stick`: floating on-screen joystick, WASD, left stick and D-pad, analogue.
+   * `dpad`: a fixed on-screen D-pad, WASD, the left stick and the controller's D-pad,
+   * all snapped to `directions`; arrow keys too when `look` is `none`. Buttons then use
+   * the classic pair or diamond layout. `none`: no movement input. Default `stick`.
    */
-  readonly move?: 'stick' | 'none';
+  readonly move?: 'stick' | 'dpad' | 'none';
+  /** With `move: 'dpad'`: 4 or 8 directions. Default 8. Can be changed later on `Controls.directions`. */
+  readonly directions?: 4 | 8;
   /**
    * `drag`: drag anywhere to look. `stick`: a second on-screen joystick that also
    * feeds `aim`. Both add arrow keys and the right stick. `none`: no look input.
@@ -95,7 +167,7 @@ export interface ControlsDeps {
 
 export interface TouchControl {
   readonly config: ButtonConfig;
-  readonly button: TouchButton;
+  readonly button: ButtonLike & { read(): boolean };
 }
 
 /**
@@ -108,8 +180,14 @@ export class Controls {
   readonly config: ControlsConfig;
   readonly moveStick: Joystick | null;
   readonly aimStick: Joystick | null;
+  readonly dpad: DPad | null;
   readonly touchButtons: readonly TouchControl[];
   private readonly deps: ControlsDeps;
+  /** Everything on screen that the "On-screen controls: Never" option turns off. */
+  private readonly touchInputs: { enabled: boolean }[] = [];
+  private directionCount: 4 | 8;
+  private moveValue: Vec2 = ZERO;
+  private directionValue: Vec2 = ZERO;
   private readonly actions = new ActionMap<string, 'move' | 'aim'>();
   private readonly tapListeners = new Set<(tap: GestureTap) => void>();
   private readonly longPressListeners = new Set<(point: GesturePoint) => void>();
@@ -138,17 +216,41 @@ export class Controls {
     }
     this.deps = deps;
     this.config = config;
+    this.directionCount = config.directions ?? 8;
 
     const moveSide = (): Side => (options.get('leftHanded') ? 'right' : 'left');
     const actionSide = (): Side => (options.get('leftHanded') ? 'left' : 'right');
 
-    this.touchButtons = buttons.map((button, index) => ({
-      config: button,
-      button: new TouchButton({
-        name: button.id,
-        area: (view) => buttonLayout(buttons.length, view, actionSide())[index] ?? NOWHERE,
-      }),
-    }));
+    let cluster: ButtonCluster | null = null;
+    if (moveMode === 'dpad') {
+      const clusterButtons = new ButtonCluster({
+        buttons: buttons.map((button, index) => ({
+          name: button.id,
+          area: (view: ViewSize) => classicButtonLayout(buttons.length, view, actionSide())[index] ?? NOWHERE,
+        })),
+      });
+      cluster = clusterButtons;
+      this.touchButtons = buttons.map((button, index) => {
+        const face = clusterButtons.buttons[index];
+        if (!face) throw new Error('Button cluster is missing a button');
+        return { config: button, button: face };
+      });
+      if (buttons.length > 0) this.touchInputs.push(clusterButtons);
+    } else {
+      this.touchButtons = buttons.map((button, index) => {
+        const touch = new TouchButton({
+          name: button.id,
+          area: (view) => buttonLayout(buttons.length, view, actionSide())[index] ?? NOWHERE,
+        });
+        this.touchInputs.push(touch);
+        return { config: button, button: touch };
+      });
+    }
+    this.dpad =
+      moveMode === 'dpad'
+        ? new DPad({ area: (view) => dpadArea(view, moveSide()), directions: this.directionCount })
+        : null;
+    if (this.dpad) this.touchInputs.push(this.dpad);
     this.moveStick =
       moveMode === 'stick'
         ? new Joystick({ name: 'move', zone: (pointer, view) => inCorner(pointer, view, moveSide()) })
@@ -178,8 +280,17 @@ export class Controls {
     });
 
     // Buttons win over sticks where they overlap; gestures take whatever is left.
-    for (const { button } of this.touchButtons) this.cleanups.push(router.add(button, 20));
+    if (cluster) {
+      if (buttons.length > 0) this.cleanups.push(router.add(cluster, 20));
+    } else {
+      for (const input of this.touchInputs) {
+        if (input instanceof TouchButton) this.cleanups.push(router.add(input, 20));
+      }
+    }
+    if (this.dpad) this.cleanups.push(router.add(this.dpad, 10));
     if (this.moveStick) this.cleanups.push(router.add(this.moveStick, 10));
+    if (this.moveStick) this.touchInputs.push(this.moveStick);
+    if (this.aimStick) this.touchInputs.push(this.aimStick);
     if (this.aimStick) this.cleanups.push(router.add(this.aimStick, 10));
     this.cleanups.push(router.add(gestures, 0));
 
@@ -192,6 +303,16 @@ export class Controls {
         gamepads.stick('left'),
         gamepads.dpad(),
       );
+    }
+    if (this.dpad) {
+      const dpad = this.dpad;
+      moveSources.push(
+        () => dpad.value,
+        keyboard.axis('KeyA', 'KeyD', 'KeyS', 'KeyW'),
+        gamepads.dpad(),
+        gamepads.stick('left'),
+      );
+      if (lookMode === 'none') moveSources.push(keyboard.axis('ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'));
     }
     const aimSources: AxisSource[] = [];
     if (lookMode !== 'none') {
@@ -215,19 +336,38 @@ export class Controls {
     const applyOptions = (): void => {
       const enabled = options.get('touchControls') !== 'never';
       for (const stick of [this.moveStick, this.aimStick]) {
-        if (!stick) continue;
-        stick.deadZone = options.get('deadZone');
-        stick.enabled = enabled;
+        if (stick) stick.deadZone = options.get('deadZone');
       }
-      for (const { button } of this.touchButtons) button.enabled = enabled;
+      for (const input of this.touchInputs) input.enabled = enabled;
     };
     applyOptions();
     this.cleanups.push(options.subscribe(applyOptions));
   }
 
-  /** Movement with length 0..1; x is right, y is forward. */
+  /**
+   * Movement with length 0..1; x is right, y is forward (up the screen). With a D-pad
+   * it is always one of the allowed directions at full length, or zero.
+   */
   get move(): Vec2 {
-    return this.actions.axis('move');
+    return this.moveValue;
+  }
+
+  /**
+   * Movement snapped to whole numbers, for grid and arcade games: x and y are each -1,
+   * 0 or 1. Uses `directions` (8 unless set).
+   */
+  get direction(): Vec2 {
+    return this.directionValue;
+  }
+
+  /** 4 or 8. Changing it takes effect on the next frame, for the D-pad and every other source. */
+  get directions(): 4 | 8 {
+    return this.directionCount;
+  }
+
+  set directions(count: 4 | 8) {
+    this.directionCount = count;
+    if (this.dpad) this.dpad.directions = count;
   }
 
   /** Aim direction with length 0..1 from the aim stick, arrow keys or right stick. */
@@ -271,7 +411,7 @@ export class Controls {
 
   /** True while on-screen controls should be drawn. */
   get touchVisible(): boolean {
-    if (!this.moveStick && !this.aimStick && this.touchButtons.length === 0) return false;
+    if (!this.moveStick && !this.aimStick && !this.dpad && this.touchButtons.length === 0) return false;
     const mode = this.deps.options.get('touchControls');
     if (mode !== 'auto') return mode === 'always';
     const device = latestDevice({
@@ -327,7 +467,10 @@ export class Controls {
     };
     this.zoomValue =
       this.pendingZoom * Math.exp((this.zoomIn() - this.zoomOut()) * TRIGGER_ZOOM * dt);
-    const move = this.actions.axis('move');
+    const raw = this.actions.axis('move');
+    this.directionValue = quantizeDirection(raw.x, raw.y, this.directionCount, DIRECTION_DEAD_ZONE);
+    this.moveValue = this.dpad ? normalizeDirection(this.directionValue) : raw;
+    const move = this.moveValue;
     this.actedValue =
       this.tapped ||
       Math.hypot(move.x, move.y) > 0.2 ||

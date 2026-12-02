@@ -64,6 +64,17 @@ describe('controlHints', () => {
     ]);
   });
 
+  it('describes a D-pad scheme on every device', () => {
+    const retro: ControlsConfig = {
+      move: 'dpad',
+      look: 'none',
+      buttons: [{ id: 'a', label: 'A', key: 'KeyJ', pad: 'a' }],
+    };
+    expect(controlHints(retro, 'touch')).toEqual(['Left thumb: D-pad', 'Buttons: A']);
+    expect(controlHints(retro, 'keyboard')).toEqual(['Arrow keys or W A S D: move', 'J: A']);
+    expect(controlHints(retro, 'gamepad')).toEqual(['D-pad or left stick: move', 'A: A']);
+  });
+
   it('leaves out controls a scheme does not have, and buttons with no binding', () => {
     const tapOnly: ControlsConfig = { move: 'none', look: 'none', buttons: [{ id: 'go', label: 'GO' }] };
     expect(controlHints(tapOnly, 'keyboard')).toEqual([]);

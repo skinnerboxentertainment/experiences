@@ -6,6 +6,7 @@ import {
   Keyboard,
   Options,
   mountButtonView,
+  mountDPadView,
   mountDebugOverlay,
   mountJoystickView,
   mountOptionsPanel,
@@ -213,6 +214,7 @@ export class Experience {
     for (const stick of [scheme.moveStick, scheme.aimStick]) {
       if (stick) this.controlViews.push(mountJoystickView(this.controlsLayer, stick));
     }
+    if (scheme.dpad) this.controlViews.push(mountDPadView(this.controlsLayer, scheme.dpad));
     for (const { config: button, button: touch } of scheme.touchButtons) {
       this.controlViews.push(mountButtonView(this.controlsLayer, touch, button.label));
     }

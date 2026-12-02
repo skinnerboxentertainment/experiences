@@ -60,7 +60,8 @@ app.start();
 
 | Read | Meaning | Sources |
 | --- | --- | --- |
-| `controls.move` | Vector, length 0..1; x right, y forward | On-screen stick, WASD, left stick, D-pad |
+| `controls.move` | Vector, length 0..1; x right, y forward | On-screen stick or D-pad, WASD, left stick, controller D-pad |
+| `controls.direction` | Whole numbers -1, 0 or 1 per axis, snapped to `controls.directions` (4 or 8) | Same as `move` |
 | `controls.look` | Camera turn this frame, in radians | Drag, arrow keys, right stick |
 | `controls.aim` | Vector, length 0..1 | Second on-screen stick (`look: 'stick'`), arrow keys, right stick |
 | `controls.zoom` | Factor this frame; above 1 is closer | Pinch, mouse wheel, triggers |
@@ -76,9 +77,20 @@ app.start();
 | Puzzle, board, drag-and-drop | `move: 'none', look: 'none'`; `onTap`, `onDrag` + `app.pick` | `app.topDownRig`, or place `app.camera` yourself |
 | Viewer, showcase | `move: 'none', look: 'drag'` | `app.orbitRig` |
 | One-button, runner | `move: 'none', look: 'none'`, one button | Place `app.camera` yourself |
+| Retro, arcade, grid | `move: 'dpad', look: 'none', directions: 4 or 8`, 2 or 4 buttons; read `direction` | `app.topDownRig` |
 
 Add `hint: 'Tap the crystal'` to `controls` for one game-specific line in the first-run
 hints.
+
+`move: 'dpad'` gives a fixed D-pad in the bottom corner and lays the buttons out like a
+classic pad: two as a diagonal pair, three or four as a diamond (primary at the bottom).
+The thumb can slide round the D-pad without lifting and roll between buttons; a thumb
+between two buttons presses both. Keyboard and controller input snap to the same 4 or 8
+directions, and arrow keys move too when `look` is `none`. `controls.directions` can be
+switched between 4 and 8 while playing. The controls shrink on screens narrower than
+480 px so the D-pad never reaches the buttons. Use `app.hud.action(label, fn, { place:
+'top' })` for HUD buttons, so the bottom corners stay clear. `play/retro-pad` is the
+example.
 
 Up to four buttons, most used first; they cluster in the bottom corner opposite the move
 stick and take touches ahead of a stick sharing that corner. Rigs made through `app` are
@@ -192,6 +204,11 @@ its type matches its default, so fields can be added or changed between releases
   after starting and on one that draws nothing.
 - The game-over guard was timed in headless Chromium: a press 79 ms after game over was
   ignored and one 0.7 seconds later restarted.
+- The D-pad and button cluster are unit-tested for snapping, sliding, rolling, presses
+  shorter than a frame, two thumbs, and layout clearance on a 360 px phone; disabling
+  the roll tracking failed four of those tests. The render check drives Retro pad with
+  real multi-touch: a held diagonal, a slide to up, A pressed while holding a direction,
+  switching to 4-way, and switching to two buttons.
 - The render check also covers the loading screen (shown while the engine is held back,
   gone after the first frame), the error screen (shown for an uncaught error, dismissible)
   and the hints (shown on a first visit, cleared by a tap, not shown after a reload; in a

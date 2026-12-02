@@ -21,9 +21,16 @@ export {
   type SwipeDirection,
 } from './gestures.js';
 export {
+  ButtonCluster,
+  DPad,
   Joystick,
   TouchButton,
+  normalizeDirection,
+  quantizeDirection,
   type ButtonArea,
+  type ButtonClusterOptions,
+  type ClusterButton,
+  type DPadOptions,
   type JoystickOptions,
   type TouchButtonOptions,
 } from './controls.js';
@@ -65,9 +72,11 @@ export { harden } from './harden.js';
 export { InputSystem, type InputOptions } from './input.js';
 export {
   mountButtonView,
+  mountDPadView,
   mountDebugOverlay,
   mountJoystickView,
   mountOptionsPanel,
+  type ButtonLike,
   type OptionsPanel,
   type View,
 } from './views.js';

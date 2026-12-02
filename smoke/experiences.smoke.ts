@@ -1,6 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { classicButtonLayout, dpadArea } from '../engine/index.js';
 
 const playDir = resolve(import.meta.dirname, '..', 'play');
 const slugs = readdirSync(playDir, { withFileTypes: true })
@@ -149,4 +150,45 @@ test('hints wait for play to start in a game with a start screen', async ({ page
   await expect(page.locator('.xp-hints')).toBeHidden();
   await start.tap();
   await expect(page.locator('.xp-hints')).toContainText('Left thumb: move');
+});
+
+test('retro pad: D-pad slides between directions, buttons press while held, layouts switch', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('./play/retro-pad/?smoke');
+  await expect(page.locator('.xp-boot')).toHaveCount(0, { timeout: 10_000 });
+  const box = await page.locator('canvas.xp-canvas').boundingBox();
+  if (!box) throw new Error('canvas has no size');
+  const view = { width: box.width, height: box.height };
+  const pad = dpadArea(view, 'left');
+  const primary = classicButtonLayout(4, view, 'right')[0];
+  if (!primary) throw new Error('no button layout');
+  const reach = pad.radius * 0.6;
+  const dpad = { x: box.x + pad.x, y: box.y + pad.y };
+  const buttonA = { x: box.x + primary.x, y: box.y + primary.y };
+  const padStat = page.locator('.xp-stat', { hasText: 'Pad' }).locator('.xp-stat-value');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) => {
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ ...p, id })) });
+  };
+
+  await touch('touchStart', [{ x: dpad.x + reach, y: dpad.y - reach }]);
+  await expect(padStat).toHaveText('↗');
+  await touch('touchMove', [{ x: dpad.x, y: dpad.y - reach }]);
+  await expect(padStat).toHaveText('↑');
+  await touch('touchStart', [{ x: dpad.x, y: dpad.y - reach }, buttonA]);
+  await expect(padStat).toHaveText('↑ A');
+  await touch('touchEnd', []);
+  await expect(padStat).toHaveText('·');
+
+  await page.getByRole('button', { name: '8-WAY' }).tap();
+  await expect(page.getByRole('button', { name: '4-WAY' })).toBeVisible();
+  await touch('touchStart', [{ x: dpad.x + reach, y: dpad.y - reach * 0.85 }]);
+  await expect(padStat).toHaveText('→');
+  await touch('touchEnd', []);
+
+  await page.getByRole('button', { name: '4 BTN' }).tap();
+  await expect(page).toHaveURL(/buttons=2/);
+  await expect(page.getByRole('button', { name: '2 BTN' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('button', { name: '4-WAY' })).toBeVisible();
+  expect(errors).toEqual([]);
 });

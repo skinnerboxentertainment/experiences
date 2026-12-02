@@ -1,4 +1,4 @@
-import type { Joystick, TouchButton } from './controls.js';
+import type { ButtonArea, DPad, Joystick } from './controls.js';
 import type { OptionSchema, Options } from './options.js';
 import type { Router } from './router.js';
 import type { ViewSize } from './types.js';
@@ -43,8 +43,14 @@ export function mountJoystickView(parent: HTMLElement, joystick: Joystick): View
   };
 }
 
+/** Anything drawable as an on-screen button: a `TouchButton` or a `ButtonCluster` button. */
+export interface ButtonLike {
+  readonly area: (view: ViewSize) => ButtonArea;
+  readonly down: boolean;
+}
+
 /** Draws a button slightly smaller than its hit area. `parent` must share the canvas's top-left corner. */
-export function mountButtonView(parent: HTMLElement, button: TouchButton, label: string): View {
+export function mountButtonView(parent: HTMLElement, button: ButtonLike, label: string): View {
   const element = disc(
     'display:flex;align-items:center;justify-content:center;color:#fff;' +
       'font:600 13px system-ui,sans-serif;border:2px solid rgba(255,255,255,0.4);',
@@ -59,6 +65,52 @@ export function mountButtonView(parent: HTMLElement, button: TouchButton, label:
     },
     dispose() {
       element.remove();
+    },
+  };
+}
+
+/** Draws a D-pad as a cross whose pressed arms light up. `parent` must share the canvas's top-left corner. */
+export function mountDPadView(parent: HTMLElement, dpad: DPad): View {
+  const root = document.createElement('div');
+  root.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;';
+  const idle = 'rgba(255,255,255,0.14)';
+  const lit = 'rgba(255,255,255,0.5)';
+  // Arms in order right, up, left, down: [dx, dy] in screen terms (y down).
+  const arms = ([[1, 0], [0, -1], [-1, 0], [0, 1]] as const).map(([dx, dy]) => {
+    const arm = document.createElement('div');
+    arm.style.cssText =
+      'position:absolute;box-sizing:border-box;border:2px solid rgba(255,255,255,0.4);border-radius:8px;';
+    root.append(arm);
+    return { arm, dx, dy };
+  });
+  const hub = document.createElement('div');
+  hub.style.cssText = `position:absolute;box-sizing:border-box;background:${idle};`;
+  root.append(hub);
+  parent.append(root);
+  return {
+    update(view) {
+      const { x, y, radius } = dpad.area(view);
+      const arm = radius * 0.62;
+      const width = radius * 0.66;
+      root.style.transform = `translate(${x}px, ${y}px)`;
+      hub.style.width = `${width}px`;
+      hub.style.height = `${width}px`;
+      hub.style.transform = `translate(${-width / 2}px, ${-width / 2}px)`;
+      const { x: dirX, y: dirY } = dpad.direction;
+      for (const { arm: element, dx, dy } of arms) {
+        const horizontal = dx !== 0;
+        element.style.width = `${horizontal ? arm : width}px`;
+        element.style.height = `${horizontal ? width : arm}px`;
+        const left = horizontal ? (dx > 0 ? width / 2 - 2 : -width / 2 - arm + 2) : -width / 2;
+        const top = horizontal ? -width / 2 : dy > 0 ? width / 2 - 2 : -width / 2 - arm + 2;
+        element.style.transform = `translate(${left}px, ${top}px)`;
+        // Screen y points down; the pad's direction has up positive.
+        const pressed = (dx !== 0 && dx === dirX) || (dy !== 0 && -dy === dirY);
+        element.style.background = pressed ? lit : idle;
+      }
+    },
+    dispose() {
+      root.remove();
     },
   };
 }

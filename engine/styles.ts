@@ -9,8 +9,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
 .xp-hud { display: flex; flex-direction: column; align-items: center; box-sizing: border-box;
   padding: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right))
     calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); }
-.xp-stats { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 8px;
-  max-width: calc(100% - 56px); }
+.xp-top { align-self: stretch; display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 8px; padding-right: 52px; }
+.xp-stats { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.xp-top-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; pointer-events: auto; }
+.xp-top-actions:empty { display: none; }
 .xp-stat { display: flex; flex-direction: column; min-width: 72px; padding: 6px 10px;
   border-radius: 10px; background: rgba(16, 20, 24, 0.7); }
 .xp-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #9aa9b8; }

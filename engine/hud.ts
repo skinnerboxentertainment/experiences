@@ -80,13 +80,16 @@ export interface HudSheet {
 export class Hud {
   readonly root: HTMLElement;
   private readonly stats = el('div', 'xp-stats');
+  private readonly topActions = el('div', 'xp-top-actions');
   private readonly toasts = el('div', 'xp-toasts');
   private readonly bar = el('div', 'xp-bar');
   private readonly closers: (() => void)[] = [];
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'xp-hud');
-    this.root.append(this.stats, this.toasts, this.bar);
+    const top = el('div', 'xp-top');
+    top.append(this.stats, this.topActions);
+    this.root.append(top, this.toasts, this.bar);
     parent.append(this.root);
   }
 
@@ -103,12 +106,15 @@ export class Hud {
     };
   }
 
-  /** Adds a button to the bottom bar. */
-  action(label: string, onPress: () => void): HudAction {
+  /**
+   * Adds a button to the bottom bar, or with `place: 'top'` to the top row, which keeps
+   * the bottom corners free for on-screen controls such as a D-pad and face buttons.
+   */
+  action(label: string, onPress: () => void, options: { place?: 'bottom' | 'top' } = {}): HudAction {
     const button = el('button', 'xp-button', label);
     button.type = 'button';
     button.addEventListener('click', onPress);
-    this.bar.append(button);
+    (options.place === 'top' ? this.topActions : this.bar).append(button);
     return {
       setLabel(next) {
         button.textContent = next;
