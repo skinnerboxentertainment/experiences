@@ -25,6 +25,9 @@ export default defineConfig({
       use: {
         ...devices['Pixel 7'],
         launchOptions: {
+          // Cloud Claude Code sessions cannot download Playwright's browser but ship
+          // Chrome for Testing at CHROME_PATH.
+          executablePath: process.env.CLAUDE_CODE_REMOTE === 'true' ? process.env.CHROME_PATH : undefined,
           // Software WebGL, so the check also runs on build machines without a GPU.
           args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
         },

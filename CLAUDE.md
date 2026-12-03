@@ -28,7 +28,11 @@ under 100 lines.
    headless browser and fails if it errors or draws nothing.
 4. Once the change is committed and pushed to `main`, the "Check and deploy" workflow
    publishes it; `gh run watch` shows the run.
-5. Reply with the experience's URL.
+   In a cloud session (started from the phone or claude.ai/code), push the session's
+   own branch and open a pull request with `gh pr create`. The same checks run on the
+   pull request; the person merges it from their phone, and that deploys it.
+5. Reply with the experience's URL. From a cloud session, reply with the pull request
+   link first, then the URL the experience will have once it is merged.
 
 Nothing else needs editing: the build and the gallery discover the new folder.
 
