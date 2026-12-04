@@ -33,7 +33,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
   box-sizing: border-box; padding: 12px; border-radius: 12px; pointer-events: auto;
   border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(16, 20, 24, 0.94); }
 .xp-sheet[hidden] { display: none; }
+.xp-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .xp-sheet-title { display: block; margin-bottom: 4px; font-size: 16px; }
+.xp-sheet-close { min-width: 44px; padding: 0; }
 .xp-item { display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 .xp-item-text { display: flex; flex-direction: column; min-width: 0; }

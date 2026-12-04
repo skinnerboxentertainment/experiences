@@ -125,11 +125,18 @@ export class Hud {
     };
   }
 
-  /** Adds a tab to the bottom bar that opens a scrolling list: a shop, upgrades, an inventory. */
-  sheet(title: string): HudSheet {
+  /**
+   * Adds a tab to the bottom bar that opens a scrolling list: a shop, upgrades, an inventory.
+   * With `tab: false` there is no tab; the sheet gets its own close button and is opened
+   * from code (see `Experience.settingsSheet`).
+   */
+  sheet(title: string, options: { readonly tab?: boolean } = {}): HudSheet {
+    const withTab = options.tab !== false;
     const panel = el('div', 'xp-sheet');
     panel.hidden = true;
-    panel.append(el('strong', 'xp-sheet-title', title));
+    const head = el('div', 'xp-sheet-head');
+    head.append(el('strong', 'xp-sheet-title', title));
+    panel.append(head);
     const tab = el('button', 'xp-button', title);
     tab.type = 'button';
     const close = (): void => {
@@ -147,7 +154,15 @@ export class Hud {
       else close();
     });
     this.closers.push(close);
-    this.bar.append(tab);
+    if (withTab) {
+      this.bar.append(tab);
+    } else {
+      const closeButton = el('button', 'xp-button xp-sheet-close', '✕');
+      closeButton.type = 'button';
+      closeButton.setAttribute('aria-label', `Close ${title}`);
+      closeButton.addEventListener('click', close);
+      head.append(closeButton);
+    }
     this.root.append(panel);
 
     return {

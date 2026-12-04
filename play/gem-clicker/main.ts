@@ -209,7 +209,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.6';
+const VERSION = 'v0.7';
 app.flow({ title: 'Gem clicker', hint: 'Bring the gem into alignment', score: false, version: VERSION });
 
 const controls = app.controls({
@@ -327,10 +327,10 @@ const startOver = shop.item({
     shop.close();
   },
 });
-/** The feel settings are for development, not players: open the page with ?tune to show them. */
-const tuningSheet = new URLSearchParams(location.search).has('tune') ? app.hud.sheet('Tuning') : null;
-const tuningItems = (tuningSheet ? TUNING : []).map((setting) =>
-  tuningSheet?.item({
+// The feel settings stay out of the bottom bar; the gear's options panel opens them.
+const tuningSheet = app.settingsSheet('Tuning');
+const tuningItems = TUNING.map((setting) =>
+  tuningSheet.item({
     title: setting.title,
     detail: setting.detail,
     action: '',

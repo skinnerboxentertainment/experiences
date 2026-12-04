@@ -152,6 +152,28 @@ test('hints wait for play to start in a game with a start screen', async ({ page
   await expect(page.locator('.xp-hints')).toContainText('Left thumb: move');
 });
 
+test('a settings sheet opens from the options panel, not from a tab', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('./play/gem-clicker/');
+  const start = page.locator('.xp-flow-button');
+  await expect(start).toBeVisible({ timeout: 10_000 });
+  await start.tap();
+  await expect(page.locator('.xp-bar .xp-button', { hasText: 'Tuning' })).toHaveCount(0);
+  const sheet = page.locator('.xp-sheet', { hasText: 'Tuning' });
+  await expect(sheet).toBeHidden();
+
+  await page.locator('.xp-gear').tap();
+  const link = page.getByRole('dialog', { name: 'Options' }).locator('div', { hasText: 'Tuning' }).getByRole('button', { name: 'Open' });
+  await link.tap();
+  await expect(sheet).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Options' })).toBeHidden();
+  await expect(page.locator('.xp-flow')).toBeHidden();
+
+  await sheet.getByRole('button', { name: 'Close Tuning' }).tap();
+  await expect(sheet).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('retro pad: D-pad slides between directions, buttons press while held, layouts switch', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('./play/retro-pad/?smoke');

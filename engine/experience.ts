@@ -23,7 +23,7 @@ import { Controls, type ControlsConfig } from './controls.js';
 import { GameFlow, type FlowConfig } from './flow.js';
 import { FlowView } from './flow-view.js';
 import { HintsView, controlHints, stickRingCentre } from './hints.js';
-import { Hud } from './hud.js';
+import { Hud, type HudSheet } from './hud.js';
 import { Particles, type BurstOptions } from './particles.js';
 import { Popups, type PopupOptions } from './popups.js';
 import {
@@ -407,6 +407,21 @@ export class Experience {
       }
     }
     this.hints.show(controlHints(scheme.config, device, leftHanded), rings);
+  }
+
+  /**
+   * A sheet opened from the options panel (the gear) rather than a tab in the bottom bar:
+   * for tuning and other settings players rarely need, kept out of the way but always
+   * reachable. Opening it closes the options panel and carries on the game.
+   */
+  settingsSheet(title: string, icon = '🎚️'): HudSheet {
+    const sheet = this.hud.sheet(title, { tab: false });
+    this.optionsPanel.addLink(`${icon} ${title}`, () => {
+      this.optionsPanel.close();
+      this.gameFlow?.resume();
+      sheet.open();
+    });
+    return sheet;
   }
 
   private toggleOptions(): void {
