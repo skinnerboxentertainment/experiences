@@ -209,7 +209,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.5';
+const VERSION = 'v0.6';
 app.flow({ title: 'Gem clicker', hint: 'Bring the gem into alignment', score: false, version: VERSION });
 
 const controls = app.controls({
@@ -282,9 +282,8 @@ const items = UPGRADES.map((upgrade) =>
   }),
 );
 
-const tuningSheet = app.hud.sheet('Tuning');
-// First in the list, so it is reachable without scrolling on a small screen.
-tuningSheet.item({
+// Under the two upgrades, so both stay in view without scrolling on a small screen.
+shop.item({
   title: 'Realign',
   detail: 'Snap the gem back into perfect alignment',
   action: 'Reset',
@@ -299,9 +298,9 @@ tuningSheet.item({
 });
 /** Until when (in game seconds) a second tap on Start over confirms it. */
 let confirmUntil = 0;
-const startOver = tuningSheet.item({
+const startOver = shop.item({
   title: 'Start over',
-  detail: 'Wipe shards, upgrades and progress back to zero. Tuning is kept',
+  detail: 'Wipe shards, upgrades and progress back to zero',
   action: 'Start over',
   onPress() {
     if (time > confirmUntil) {
@@ -325,11 +324,13 @@ const startOver = tuningSheet.item({
     heat = 0;
     chime([12, 7, 3, 0], 0.07, 0.7);
     app.popup('Fresh start', crystal.position, { color: '#ffffff', size: 26 });
-    tuningSheet.close();
+    shop.close();
   },
 });
-const tuningItems = TUNING.map((setting) =>
-  tuningSheet.item({
+/** The feel settings are for development, not players: open the page with ?tune to show them. */
+const tuningSheet = new URLSearchParams(location.search).has('tune') ? app.hud.sheet('Tuning') : null;
+const tuningItems = (tuningSheet ? TUNING : []).map((setting) =>
+  tuningSheet?.item({
     title: setting.title,
     detail: setting.detail,
     action: '',
