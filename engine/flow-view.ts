@@ -1,5 +1,8 @@
 import { formatNumber, type Hud } from './hud.js';
-import type { GameFlow } from './flow.js';
+import { versionLine, type GameFlow } from './flow.js';
+
+/** When the site was built; set by vite.config.ts, missing in the dev server and tests. */
+const BUILT_AT = typeof __BUILD_TIME__ === 'string' ? __BUILD_TIME__ : undefined;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string): HTMLElementTagNameMap[K] {
   const element = document.createElement(tag);
@@ -13,6 +16,7 @@ export class FlowView {
   private readonly heading = el('h1', 'xp-flow-title');
   private readonly lines = el('p', 'xp-flow-lines');
   private readonly button = el('button', 'xp-button xp-flow-button');
+  private readonly version = el('p', 'xp-flow-version');
   private readonly flow: GameFlow;
 
   constructor(flow: GameFlow, hud: Hud) {
@@ -23,7 +27,7 @@ export class FlowView {
       flow.confirm();
     });
     const card = el('div', 'xp-flow-card');
-    card.append(this.heading, this.lines, this.button);
+    card.append(this.heading, this.lines, this.button, this.version);
     this.root.append(card);
 
     const score = flow.config.score === false ? null : hud.stat('Score');
@@ -67,5 +71,7 @@ export class FlowView {
         break;
     }
     this.lines.textContent = lines.join('\n');
+    const showVersion = flow.state === 'title' || flow.state === 'paused';
+    this.version.textContent = showVersion ? versionLine(config.version, BUILT_AT) || 'dev build' : '';
   }
 }

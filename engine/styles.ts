@@ -49,6 +49,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
 .xp-flow-title { margin: 0; font-size: clamp(28px, 8vw, 44px); line-height: 1.1; }
 .xp-flow-lines { margin: 0; white-space: pre-line; color: #c3cfdb; font-size: 16px; }
 .xp-flow-lines:empty { display: none; }
+.xp-flow-version { margin: 0; color: #7f8b99; font-size: 12px; }
+.xp-flow-version:empty { display: none; }
 .xp-flow-button { min-height: 56px; min-width: 200px; font-size: 18px; border-color: #4cc2ff; }
 .xp-hints { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
   display: flex; flex-direction: column; gap: 4px; padding: 12px 18px; border-radius: 12px;

@@ -53,6 +53,9 @@ Nothing else needs editing: the build and the gallery discover the new folder.
 - **Say how to play through the engine.** Put the game's one-line instruction in
   `controls({ hint })` or `flow({ hint })`, not in a toast; the engine words the control
   hints for the player's device and shows them once.
+- **Bump the version when shipping a feature.** An experience with a title screen passes
+  `version` to `app.flow`; raise it in each pull request that changes how the experience
+  looks or plays, so a reload on the phone shows whether the new build arrived.
 - **Stay under the size limit.** `npm run check` fails if a page downloads more than
   180 KB of gzipped JavaScript. Load anything large (a physics engine, models) with a
   dynamic `import()` only in the experience that needs it.

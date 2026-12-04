@@ -11,6 +11,24 @@ export interface FlowConfig {
   readonly score?: boolean;
   /** `higher` (default) keeps the largest score as best; `lower` keeps the smallest, for times. */
   readonly best?: 'higher' | 'lower';
+  /** A version label such as `v0.5`, shown small on the title and pause screens with the build time. */
+  readonly version?: string;
+}
+
+/**
+ * The small line under the title card: the version and when this copy of the site was
+ * built, in the player's local time, so a reload shows at a glance whether a new build
+ * arrived. Either part is left out when missing; an invalid time counts as missing.
+ */
+export function versionLine(version?: string, builtAt?: string, locale?: string): string {
+  const parts: string[] = [];
+  if (version) parts.push(version);
+  const time = builtAt ? new Date(builtAt) : null;
+  if (time && !Number.isNaN(time.getTime())) {
+    const when = time.toLocaleString(locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    parts.push(`built ${when}`);
+  }
+  return parts.join(' · ');
 }
 
 /**
