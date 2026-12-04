@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createExperience, ease, formatNumber } from '../../engine/index.js';
+import { createBeams, createForceField, createNebula, createShockwave, createWarp, gemShader, type Look } from './look.js';
 
 const UPGRADES = [
   { field: 'picks', title: 'Sharper pick', detail: '+1 shard per tap', baseCost: 10, growth: 1.5 },
@@ -100,7 +101,7 @@ function halo(color: number): THREE.Sprite {
 
 // Everything that responds to how well the player is doing reads these. `intensity` runs
 // from 0 (cold: misaligned) through locked and resonating to 1 (Overdrive).
-const look = {
+const look: Look = {
   uIntensity: { value: 0 },
   uOverdrive: { value: 0 },
   uPulse: { value: 0 },
@@ -120,29 +121,8 @@ for (let i = 0; i < position.count; i++) {
 }
 geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 0x000000, flatShading: true });
-// The gem's look follows intensity: washed out and grey when cold, saturated with an
-// inner glow and a bright rim when aligned, and a shifting rainbow sheen in Overdrive.
-material.onBeforeCompile = (shader) => {
-  Object.assign(shader.uniforms, look);
-  shader.fragmentShader =
-    'uniform float uIntensity;\nuniform float uOverdrive;\nuniform float uPulse;\nuniform float uTime;\n' +
-    shader.fragmentShader
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        float grey = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(vec3(grey) * 0.7, diffuseColor.rgb, 0.25 + 0.75 * uIntensity);`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        float rim = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.0);
-        totalEmissiveRadiance += diffuseColor.rgb * (0.25 * uIntensity + uPulse);
-        totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0), 0.25) * rim * (0.1 + 0.6 * uIntensity);
-        vec3 rainbow = 0.5 + 0.5 * cos(6.2832 * (rim * 1.5 + uTime * 0.25 + vec3(0.0, 0.33, 0.67)));
-        totalEmissiveRadiance += rainbow * uOverdrive * (0.35 + 0.6 * rim);`,
-      );
-};
+// The gem's look follows intensity: see look.ts.
+gemShader(material, look);
 const crystal = new THREE.Mesh(geometry, material);
 // Start a little out of line, so the first tap has something clear to fix.
 const START = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0).normalize(), 0.7);
@@ -152,39 +132,22 @@ const gemHalo = halo(0xfff2d0);
 app.scene.add(gemHalo);
 
 // The containment: a fixed cage with a socket at each corner in its alignment's colour.
-// The gem is aligned when every corner points at the socket of its own colour. Once the
-// gem locks, pulses of energy run along the cage's edges.
+// The gem is aligned when every corner points at the socket of its own colour. Its edges
+// are glowing beams that carry pulses of energy once the gem locks, and its faces are a
+// faint force field that ripples where the player taps.
 const CAGE = 2.1;
-const cageGeometry = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(CAGE));
-const along = new Float32Array(cageGeometry.getAttribute('position').count);
-for (let i = 0; i < along.length; i++) along[i] = i % 2;
-cageGeometry.setAttribute('along', new THREE.BufferAttribute(along, 1));
-const cageLook = { uTime: look.uTime, uFlow: { value: 0 }, uBase: { value: 0.25 }, uColor: { value: new THREE.Color(0x8090b0) } };
-app.scene.add(
-  new THREE.LineSegments(
-    cageGeometry,
-    new THREE.ShaderMaterial({
-      uniforms: cageLook,
-      transparent: true,
-      depthWrite: false,
-      vertexShader: `attribute float along;
-        varying float vAlong;
-        void main() {
-          vAlong = along;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: `uniform float uTime;
-        uniform float uFlow;
-        uniform float uBase;
-        uniform vec3 uColor;
-        varying float vAlong;
-        void main() {
-          float wave = pow(0.5 + 0.5 * sin((vAlong * 2.0 - uTime * 1.5) * 6.2832), 8.0) * uFlow;
-          gl_FragColor = vec4(uColor * (1.0 + wave * 2.0), uBase + wave);
-        }`,
-    }),
-  ),
-);
+const edgeEnds = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(CAGE)).getAttribute('position');
+const cageBeams = createBeams(Array.from({ length: edgeEnds.count / 2 }, () => 0x8090b0), 0.05, look);
+for (let i = 0; i < edgeEnds.count / 2; i++) {
+  cageBeams.setEnds(
+    i,
+    new THREE.Vector3().fromBufferAttribute(edgeEnds, i * 2),
+    new THREE.Vector3().fromBufferAttribute(edgeEnds, i * 2 + 1),
+  );
+}
+app.scene.add(cageBeams.mesh);
+const field = createForceField(CAGE, look);
+app.scene.add(field.mesh);
 const sockets = ALIGNMENTS.map((alignment) => {
   const socket = new THREE.Mesh(
     new THREE.SphereGeometry(0.16, 16, 12),
@@ -200,15 +163,14 @@ const socketHalos = ALIGNMENTS.map((alignment, index) => {
   app.scene.add(sprite);
   return sprite;
 });
-/** A tether from each gem corner to its socket: bright while wrong, fading as it lines up. */
-const tethers = ALIGNMENTS.map((alignment) => {
-  const line = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-    new THREE.LineBasicMaterial({ color: alignment.color, transparent: true }),
-  );
-  app.scene.add(line);
-  return line;
-});
+/** A beam from each gem corner to its socket: bright while wrong, fading as it lines up. */
+const tethers = createBeams(
+  ALIGNMENTS.map((alignment) => alignment.color),
+  0.07,
+  look,
+);
+tethers.flow.value = 1;
+app.scene.add(tethers.mesh);
 /** Per-socket kick, 1 just after a tap on its corner, decaying to 0. */
 const kicks = ALIGNMENTS.map(() => 0);
 
@@ -231,21 +193,19 @@ const starMaterial = new THREE.PointsMaterial({
 });
 const stars = new THREE.Points(starGeometry, starMaterial);
 app.scene.add(stars);
+app.scene.add(createNebula(look));
+app.scene.add(createWarp(look));
 
 // An expanding ring for perfect taps, locks and Overdrive.
-const ring = new THREE.Mesh(
-  new THREE.RingGeometry(0.3, 0.38, 40),
-  new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }),
-);
-app.scene.add(ring);
+const shockwave = createShockwave();
+app.scene.add(shockwave.mesh);
 function ringOut(at: THREE.Vector3, color: number, size: number): void {
-  ring.position.copy(at);
-  ring.lookAt(app.camera.position);
-  ring.material.color.set(color);
-  ring.material.opacity = 0.9;
-  ring.scale.setScalar(0.3);
-  app.tweens.to(ring.scale, { x: size, y: size, z: size }, { duration: 0.35, ease: ease.cubicOut });
-  app.tweens.to(ring.material, { opacity: 0 }, { duration: 0.35, ease: ease.cubicOut });
+  shockwave.mesh.position.copy(at);
+  shockwave.mesh.lookAt(app.camera.position);
+  shockwave.mesh.scale.setScalar(size / 2);
+  shockwave.color.value.set(color);
+  shockwave.progress.value = 0;
+  app.tweens.to(shockwave.progress, { value: 1 }, { duration: 0.45, ease: ease.cubicOut });
 }
 
 const controls = app.controls({
@@ -472,6 +432,7 @@ controls.onTap((tap) => {
   if (!hit) return;
   const corner = nearestAlignment(crystal.worldToLocal(hit.point.clone()));
   const index = ALIGNMENTS.indexOf(corner);
+  field.ripple(hit.point);
   const aligned = alignment();
   const tier = locked || overdrive > 0 ? 'perfect' : aligned >= 0.5 ? 'good' : 'dull';
 
@@ -643,8 +604,9 @@ app.onUpdate((dt) => {
   look.uPulse.value = locked ? (0.5 + 0.5 * Math.sin(time * (3 + 9 * resonance))) * resonance * 0.3 : 0;
   look.uTime.value = time;
   const od = look.uOverdrive.value;
-  cageLook.uFlow.value = THREE.MathUtils.smoothstep(intensity, 0.4, 0.9);
-  cageLook.uBase.value = 0.18 + 0.25 * intensity;
+  cageBeams.flow.value = THREE.MathUtils.smoothstep(intensity, 0.4, 0.9);
+  for (let i = 0; i < edgeEnds.count / 2; i++) cageBeams.setStrength(i, 0.22 + 0.5 * intensity + 0.3 * od);
+  field.update(dt);
   gemHalo.material.opacity = intensity * 0.35 + od * 0.35;
   gemHalo.scale.setScalar(4 + 3 * intensity + od * 2 + look.uPulse.value * 4);
   starMaterial.opacity = 0.12 + 0.6 * intensity;
@@ -668,16 +630,12 @@ app.onUpdate((dt) => {
   const pulse = 0.5 + 0.5 * Math.sin(time * 8);
   ALIGNMENTS.forEach((entry, index) => {
     const error = pointing(entry, tip).angleTo(entry.corner) / Math.PI;
-    const tether = tethers[index];
     const socket = sockets[index];
     const socketHalo = socketHalos[index];
-    if (!tether || !socket || !socketHalo) return;
-    const ends = tether.geometry.getAttribute('position');
-    ends.setXYZ(0, tip.x * GEM, tip.y * GEM, tip.z * GEM);
-    ends.setXYZ(1, socket.position.x, socket.position.y, socket.position.z);
-    ends.needsUpdate = true;
+    if (!socket || !socketHalo) return;
+    tethers.setEnds(index, tip.multiplyScalar(GEM), socket.position);
     const wrong = Math.min(1, error * 3);
-    tether.material.opacity = index === worst ? 0.35 + 0.65 * pulse : 0.05 + 0.6 * wrong;
+    tethers.setStrength(index, index === worst ? 0.35 + 0.65 * pulse : 0.03 + 0.6 * wrong);
 
     kicks[index] = (kicks[index] ?? 0) * Math.exp(-10 * dt);
     const kick = kicks[index] ?? 0;
@@ -685,8 +643,8 @@ app.onUpdate((dt) => {
     const nudge = index === worst ? 0.25 * pulse : 0;
     socket.scale.setScalar(0.7 + lit * 0.7 + nudge + kick * 0.6);
     socket.material.color.set(entry.color).multiplyScalar((0.3 + lit * 0.7) * (0.55 + 0.45 * intensity));
-    socketHalo.material.opacity = lit * (0.1 + 0.8 * intensity) + kick * 0.4;
-    socketHalo.scale.setScalar(0.8 + lit * intensity * 1.6 + kick + od * 0.8);
+    socketHalo.material.opacity = Math.min(0.75, lit * (0.1 + 0.7 * intensity) + kick * 0.4);
+    socketHalo.scale.setScalar(0.8 + lit * intensity * 1.3 + kick + od * 0.4);
   });
 
   const rate = payout();
