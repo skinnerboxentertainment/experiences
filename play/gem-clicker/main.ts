@@ -145,7 +145,8 @@ material.onBeforeCompile = (shader) => {
 };
 const crystal = new THREE.Mesh(geometry, material);
 // Start a little out of line, so the first tap has something clear to fix.
-crystal.quaternion.setFromAxisAngle(new THREE.Vector3(1, 1, 0).normalize(), 0.7);
+const START = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0).normalize(), 0.7);
+crystal.quaternion.copy(START);
 app.scene.add(crystal);
 const gemHalo = halo(0xfff2d0);
 app.scene.add(gemHalo);
@@ -330,6 +331,37 @@ tuningSheet.item({
     app.sound('success');
     ringOut(crystal.position, 0xffffff, 5);
     app.popup('Realigned', crystal.position, { color: '#ffffff', size: 24 });
+  },
+});
+/** Until when (in game seconds) a second tap on Start over confirms it. */
+let confirmUntil = 0;
+const startOver = tuningSheet.item({
+  title: 'Start over',
+  detail: 'Wipe shards, upgrades and progress back to zero. Tuning is kept',
+  action: 'Start over',
+  onPress() {
+    if (time > confirmUntil) {
+      confirmUntil = time + 3;
+      startOver.update({ action: 'Tap again' });
+      app.sound('click');
+      return;
+    }
+    confirmUntil = 0;
+    startOver.update({ action: 'Start over' });
+    Object.assign(save.data, { shards: 0, picks: 0, drones: 0, locks: 0, overdrives: 0 });
+    save.save();
+    crystal.quaternion.copy(START);
+    spin.set(0, 0, 0);
+    pending.set(0, 0, 0);
+    locked = false;
+    resonance = 0;
+    overdrive = 0;
+    quarter = 0;
+    streak = 0;
+    heat = 0;
+    chime([12, 7, 3, 0], 0.07, 0.7);
+    app.popup('Fresh start', crystal.position, { color: '#ffffff', size: 26 });
+    tuningSheet.close();
   },
 });
 const tuningItems = TUNING.map((setting) =>
@@ -549,6 +581,10 @@ const WARM = new THREE.Color(0x1a1040);
 
 app.onUpdate((dt) => {
   time += dt;
+  if (confirmUntil > 0 && time > confirmUntil) {
+    confirmUntil = 0;
+    startOver.update({ action: 'Start over' });
+  }
   heat *= Math.exp(-1.5 * dt);
 
   if (freeze > 0) {
