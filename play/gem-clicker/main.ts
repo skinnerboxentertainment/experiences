@@ -318,6 +318,20 @@ const items = UPGRADES.map((upgrade) =>
 );
 
 const tuningSheet = app.hud.sheet('Tuning');
+// First in the list, so it is reachable without scrolling on a small screen.
+tuningSheet.item({
+  title: 'Realign',
+  detail: 'Snap the gem back into perfect alignment',
+  action: 'Reset',
+  onPress() {
+    crystal.quaternion.identity();
+    spin.set(0, 0, 0);
+    pending.set(0, 0, 0);
+    app.sound('success');
+    ringOut(crystal.position, 0xffffff, 5);
+    app.popup('Realigned', crystal.position, { color: '#ffffff', size: 24 });
+  },
+});
 const tuningItems = TUNING.map((setting) =>
   tuningSheet.item({
     title: setting.title,
@@ -330,16 +344,6 @@ const tuningItems = TUNING.map((setting) =>
     },
   }),
 );
-tuningSheet.item({
-  title: 'Realign',
-  detail: 'Snap the gem back into perfect alignment',
-  action: 'Reset',
-  onPress() {
-    crystal.quaternion.identity();
-    spin.set(0, 0, 0);
-    app.sound('success');
-  },
-});
 
 /** Angular velocity in world space, radians per second about its direction. */
 const spin = new THREE.Vector3();
