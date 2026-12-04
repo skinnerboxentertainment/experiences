@@ -24,12 +24,22 @@ const ALIGNMENTS = [
 type Alignment = (typeof ALIGNMENTS)[number];
 
 // Sounds are built once here: the engine caches each by its array.
-const BELL = [0.7, 0, 440, 0.002, 0.02, 0.6, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.55, 0.08];
-const GLASS = [0.18, 0, 1214, 0.002, 0, 0.25, 0]; // 2.76 x the bell: an inharmonic, glassy partial
 const SPARKLE = [0.35, 0, 2000, 0, 0, 0.12, 0];
 /** Rising steps for a streak of quick, well-aligned taps: root, third, fifth, octave... */
 const LADDER = [0, 3, 7, 12, 15, 19, 24];
 const semitones = (n: number): number => 2 ** (n / 12);
+/** A4: corner notes and chimes are counted in semitones from here. */
+const A4 = 440;
+/** A pure, ringing bowl, for chimes and rewards. */
+const PURE = { inharmonicity: 0, sustain: 1 };
+/** A dull, clanging strike, for taps that barely register. */
+const DULL = { inharmonicity: 1, sustain: 0 };
+/** The cage's hum sits on A2; its second voice beats against it until the gem locks. */
+const HUM_HZ = 110;
+/** Fastest beating, in beats per second, with the gem far out of true. */
+const HUM_MAX_BEAT = 12;
+/** The beat everything pulses to: slow while cold, a step faster each resonance quarter. */
+const BPM = { base: 90, perQuarter: 8, overdrive: 120 };
 
 /**
  * Feel settings, changed from the Tuning sheet while playing so they can be tried in
@@ -209,8 +219,15 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.8';
-app.flow({ title: 'Gem clicker', hint: 'Bring the gem into alignment', score: false, version: VERSION });
+const VERSION = 'v0.9';
+const flow = app.flow({ title: 'Resonance', hint: 'Bring the gem into alignment', score: false, version: VERSION });
+
+// The cage hums. While the gem is out of true its two voices beat like a string being
+// tuned, slowing as it nears alignment and falling still at the lock.
+const hum = app.drone({ freq: HUM_HZ, beatHz: HUM_MAX_BEAT, volume: 0.3, cutoff: 300 });
+flow.onChange(() => {
+  if (!flow.playing) hum.set({ volume: 0.08, beatHz: 0 });
+});
 
 const controls = app.controls({
   move: 'none',
@@ -247,12 +264,17 @@ function tuning(field: TuningField): number {
   return choice?.[1] ?? 0;
 }
 
+/** Rings notes (semitones from A4) one after another on the audio clock, so they stay even. */
 function chime(notes: readonly number[], gap: number, volume = 1): void {
+  const start = app.audio.now;
   notes.forEach((note, index) => {
-    app.tweens.delay(index * gap, () => {
-      app.sound(BELL, { pitch: semitones(note), volume });
-    });
+    app.bell(A4 * semitones(note), PURE, { volume: volume * 0.8, when: start + index * gap });
   });
+}
+
+/** A short, flat, damped strike: the sound of something not quite working. */
+function thud(note: number, volume: number): void {
+  app.bell(A4 * semitones(note - 0.5), DULL, { volume });
 }
 
 const shards = app.hud.stat('Shards');
@@ -268,9 +290,8 @@ const items = UPGRADES.map((upgrade) =>
     onPress() {
       const price = cost(upgrade, save.data[upgrade.field]);
       if (save.data.shards < price) {
-        // A soft, sour pair rather than a buzzer.
-        app.sound(BELL, { pitch: semitones(-6), volume: 0.3 });
-        app.sound(BELL, { pitch: 1, volume: 0.3 });
+        // A soft, dull thud rather than a buzzer.
+        thud(-12, 0.5);
         return;
       }
       save.data.shards -= price;
@@ -401,8 +422,8 @@ function lockIn(): void {
 
 function unlock(): void {
   locked = false;
-  app.sound(BELL, { pitch: semitones(-12), volume: 0.35 });
-  app.sound(BELL, { pitch: semitones(-11), volume: 0.35 });
+  // The music sags: a low, flat, damped strike, and the hum starts to beat again.
+  thud(-12, 0.6);
 }
 
 function startOverdrive(): void {
@@ -471,27 +492,27 @@ controls.onTap((tap) => {
   streak = tier !== 'dull' && time - lastTap < 0.8 ? streak + 1 : 0;
   lastTap = time;
   const step = LADDER[Math.min(streak, LADDER.length - 1)] ?? 0;
-  // Misaligned taps sound a little sour, so alignment can be heard.
-  const sour = (1 - aligned) * 0.7 * (Math.random() < 0.5 ? 1 : -1);
-  const pitch = semitones(corner.note + step + sour + (Math.random() - 0.5) * 0.08);
+  // Misaligned taps ring flat, always the same way, so "off" can be heard and learned.
+  const sour = -(1 - aligned) * 0.7;
+  const freq = A4 * semitones(corner.note + step + sour + (Math.random() - 0.5) * 0.08);
   const volume = 0.85 + Math.random() * 0.15;
+  // The bowl itself follows play: clangy and damped when cold, pure and ringing when hot.
+  const tone = { inharmonicity: 1 - intensity, sustain: 0.2 + 0.8 * intensity };
   kicks[index] = 1;
   const color = `#${corner.color.toString(16).padStart(6, '0')}`;
 
   if (tier === 'dull') {
-    // Barely registers: two notes a semitone apart, grey text, a small wobble.
-    app.sound(BELL, { pitch, volume: 0.35 });
-    app.sound(BELL, { pitch: pitch * semitones(1), volume: 0.3 });
+    // Barely registers: a quiet, dull strike, grey text, a small wobble.
+    app.bell(freq, DULL, { volume: 0.45 });
     app.popup(`+${shown}`, hit.point, { color: '#6b7080', size: 15 });
     squash(0.92, 1.08, 0.2);
     spin.add(torque);
     return;
   }
 
-  app.sound(BELL, { pitch, volume });
-  app.sound(GLASS, { pitch, volume });
-  // The hotter the play, the more shimmer each tap carries.
-  if (intensity > 0.5) app.sound(GLASS, { pitch: pitch * 2, volume: (intensity - 0.5) * 1.4 });
+  app.bell(freq, tone, { volume });
+  // The hotter the play, the more shimmer each tap carries: a pure octave above.
+  if (intensity > 0.5) app.bell(freq * 2, PURE, { volume: (intensity - 0.5) * 0.9 });
   if (overdrive > 0) chime([corner.note + 7, corner.note + 12], 0.045, 0.5);
   if (streak > 0 && streak % 5 === 0) {
     app.sound(SPARKLE, { pitch: semitones(step) });
@@ -606,7 +627,21 @@ app.onUpdate((dt) => {
   intensity = approach(intensity, target, 3, 1.2, dt);
   look.uIntensity.value = intensity;
   look.uOverdrive.value = approach(look.uOverdrive.value, overdrive > 0 ? 1 : 0, 4, 1.5, dt);
-  look.uPulse.value = locked ? (0.5 + 0.5 * Math.sin(time * (3 + 9 * resonance))) * resonance * 0.3 : 0;
+  // The beat: a little faster each resonance quarter and fastest in Overdrive. Everything
+  // that pulses follows it, so the eye learns the rhythm the music keeps.
+  const bpm = overdrive > 0 ? BPM.overdrive : BPM.base + BPM.perQuarter * Math.min(3, quarter);
+  const now = app.musicTime();
+  if (bpm !== app.beat.bpm) app.beat.setBpm(bpm, now);
+  const beat = Math.exp(-6 * app.beat.phase(now));
+  look.uPulse.value = beat * (locked ? 0.1 + 0.25 * resonance : 0.04);
+
+  // The hum: beating with how far out of true the gem is, opening up with intensity.
+  const outOfTrue = 1 - THREE.MathUtils.clamp((aligned - 0.4) / (LOCK_AT - 0.4), 0, 1);
+  hum.set({
+    beatHz: locked || overdrive > 0 ? 0 : HUM_MAX_BEAT * outOfTrue ** 1.5,
+    cutoff: 250 + 2200 * intensity ** 2,
+    volume: 0.22 + 0.2 * intensity,
+  });
   look.uTime.value = time;
   const od = look.uOverdrive.value;
   cageBeams.flow.value = THREE.MathUtils.smoothstep(intensity, 0.4, 0.9);
@@ -632,7 +667,7 @@ app.onUpdate((dt) => {
       worstError = error;
     }
   });
-  const pulse = 0.5 + 0.5 * Math.sin(time * 8);
+  const pulse = beat;
   ALIGNMENTS.forEach((entry, index) => {
     const error = pointing(entry, tip).angleTo(entry.corner) / Math.PI;
     const socket = sockets[index];

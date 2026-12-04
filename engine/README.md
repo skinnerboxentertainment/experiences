@@ -113,6 +113,19 @@ audio files are downloaded. New effects can be designed at
 https://killedbyapixel.github.io/ZzFX/ and pasted in as a parameter list. Music notes are
 semitones above A4 (0 is A4, 3 is C5, -12 is A3), one per eighth note, `null` for a rest.
 
+```ts
+app.bell(440, { inharmonicity: 0, sustain: 1 });   // a pure, ringing singing bowl
+app.bell(330, { inharmonicity: 1, sustain: 0 }, { when: app.audio.now + 0.1 }); // dull clang, later
+const hum = app.drone({ freq: 110, beatHz: 6, volume: 0.3, cutoff: 600 }); // held, beating tone
+hum.set({ beatHz: 0 });                            // glides; 0 is a still, in-tune unison
+app.beat.setBpm(100, app.musicTime());             // the beat quickens without jumping
+const onBeat = 1 - app.beat.phase(app.musicTime()); // 1 on the beat, falling to 0
+```
+
+Effects and music have their own volumes in the options panel, and everything passes a
+limiter, so stacked sounds cannot clip. `app.musicTime()` is when sound now playing
+reaches the player's ears: judge and draw beats against it, not the frame clock.
+
 ## Collision and movement
 
 ```ts
