@@ -208,6 +208,10 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
   app.tweens.to(shockwave.progress, { value: 1 }, { duration: 0.45, ease: ease.cubicOut });
 }
 
+/** Raise with every feature shipped; the title screen shows it beside the build time. */
+const VERSION = 'v0.5';
+app.flow({ title: 'Gem clicker', hint: 'Bring the gem into alignment', score: false, version: VERSION });
+
 const controls = app.controls({
   move: 'none',
   look: 'drag',

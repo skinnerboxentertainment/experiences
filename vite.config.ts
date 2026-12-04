@@ -42,6 +42,8 @@ export default defineConfig({
   // Relative asset URLs, so the site works from any path (GitHub Pages serves it under /experiences/).
   base: './',
   plugins: [bootScreens(), siteIcon()],
+  // Stamped on title screens (engine/flow-view.ts) so a reload shows whether a new build arrived.
+  define: process.env.VITEST ? {} : { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   build: {
     outDir: 'site',
     emptyOutDir: true,

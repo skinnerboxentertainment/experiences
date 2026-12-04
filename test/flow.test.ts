@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameFlow, type FlowConfig } from '../engine/index.js';
+import { GameFlow, versionLine, type FlowConfig } from '../engine/index.js';
 import type { StorageLike } from '../kit/index.js';
 
 class MemoryStorage implements StorageLike {
@@ -143,5 +143,19 @@ describe('GameFlow', () => {
     off();
     flow.resume();
     expect(changes).toBe(3);
+  });
+});
+
+describe('versionLine', () => {
+  it('shows the version and the build time', () => {
+    const line = versionLine('v0.5', '2026-12-04T19:12:00Z', 'en-US');
+    expect(line.startsWith('v0.5 · built Dec')).toBe(true);
+  });
+
+  it('leaves out whichever part is missing or invalid', () => {
+    expect(versionLine('v0.5')).toBe('v0.5');
+    expect(versionLine('v0.5', 'not a time')).toBe('v0.5');
+    expect(versionLine(undefined, '2026-12-04T19:12:00Z', 'en-US').startsWith('built Dec')).toBe(true);
+    expect(versionLine()).toBe('');
   });
 });
