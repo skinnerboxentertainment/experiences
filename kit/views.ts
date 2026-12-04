@@ -145,7 +145,7 @@ export interface OptionsPanel {
   close(): void;
   toggle(): void;
   /** Adds a row with an Open button above Reset and Close, for a page of settings kept elsewhere. */
-  addLink(label: string, onPress: () => void): void;
+  addLink(label: string, onPress: () => void, icon?: Element): void;
   dispose(): void;
 }
 
@@ -288,11 +288,13 @@ export function mountOptionsPanel<S extends OptionSchema>(
     toggle() {
       setOpen(panel.style.display === 'none');
     },
-    addLink(label, onPress) {
+    addLink(label, onPress, icon) {
       const row = document.createElement('div');
       row.style.cssText = ROW_STYLE;
       const name = document.createElement('span');
-      name.textContent = label;
+      name.style.cssText = 'display:inline-flex;align-items:center;gap:8px;';
+      if (icon) name.append(icon);
+      name.append(label);
       row.append(name, panelButton('Open', onPress));
       panel.insertBefore(row, actions);
     },

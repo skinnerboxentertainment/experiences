@@ -174,7 +174,7 @@ const fire = app.hud.action('Fire', shoot);    // button in the bottom bar
 const shop = app.hud.sheet('Upgrades');        // tab that opens a scrolling list
 const item = shop.item({ title: 'Drill', detail: '+1 per tap', action: '10', onPress: buy });
 item.update({ action: '15', enabled: coins >= 15 });
-const tuning = app.settingsSheet('Tuning');    // no tab: opened from the gear's options panel
+const tuning = app.settingsSheet('Tuning');    // no tab: a tuning-fork row in the gear's options panel opens it
 ```
 
 HUD elements are part of the page, so a press on them never reaches the 3D world.

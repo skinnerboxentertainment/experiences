@@ -130,12 +130,14 @@ export class Hud {
    * With `tab: false` there is no tab; the sheet gets its own close button and is opened
    * from code (see `Experience.settingsSheet`).
    */
-  sheet(title: string, options: { readonly tab?: boolean } = {}): HudSheet {
+  sheet(title: string, options: { readonly tab?: boolean; readonly icon?: Element } = {}): HudSheet {
     const withTab = options.tab !== false;
     const panel = el('div', 'xp-sheet');
     panel.hidden = true;
     const head = el('div', 'xp-sheet-head');
-    head.append(el('strong', 'xp-sheet-title', title));
+    const heading = el('strong', 'xp-sheet-title', title);
+    if (options.icon) heading.prepend(options.icon);
+    head.append(heading);
     panel.append(head);
     const tab = el('button', 'xp-button', title);
     tab.type = 'button';

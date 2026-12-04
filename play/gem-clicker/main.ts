@@ -209,7 +209,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.7';
+const VERSION = 'v0.8';
 app.flow({ title: 'Gem clicker', hint: 'Bring the gem into alignment', score: false, version: VERSION });
 
 const controls = app.controls({

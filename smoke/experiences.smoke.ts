@@ -164,8 +164,10 @@ test('a settings sheet opens from the options panel, not from a tab', async ({ p
 
   await page.locator('.xp-gear').tap();
   const link = page.getByRole('dialog', { name: 'Options' }).locator('div', { hasText: 'Tuning' }).getByRole('button', { name: 'Open' });
+  await expect(page.getByRole('dialog', { name: 'Options' }).locator('div', { hasText: 'Tuning' }).locator('svg.xp-icon')).toHaveCount(1);
   await link.tap();
   await expect(sheet).toBeVisible();
+  await expect(sheet.locator('.xp-sheet-title svg.xp-icon')).toHaveCount(1);
   await expect(page.getByRole('dialog', { name: 'Options' })).toBeHidden();
   await expect(page.locator('.xp-flow')).toBeHidden();
 
