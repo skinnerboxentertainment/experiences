@@ -1,15 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { Audio, SOUNDS, noteFrequency, zzfxGenerate } from '../engine/index.js';
+import { Audio, BELL_BASE_HZ, SOUNDS, noteFrequency, renderBell, zzfxGenerate } from '../engine/index.js';
+
+interface FakeNode {
+  readonly kind: string;
+  readonly to: FakeNode[];
+  connect: (target: FakeNode) => void;
+}
+
+/** A parameter whose scheduled targets take effect at once, so tests can read the outcome. */
+function param(value = 1) {
+  return {
+    value,
+    setValueAtTime(target: number) {
+      this.value = target;
+    },
+    linearRampToValueAtTime: () => undefined,
+    setTargetAtTime(target: number) {
+      this.value = target;
+    },
+  };
+}
+
+function node<T extends object>(kind: string, extra: T): FakeNode & T {
+  const to: FakeNode[] = [];
+  return { kind, to, connect: (target: FakeNode) => to.push(target), ...extra };
+}
 
 /** Records what Audio asks of a Web Audio context. */
 class FakeContext {
   state: 'suspended' | 'running' | 'closed' = 'suspended';
   currentTime = 0;
   readonly sampleRate = 44100;
-  readonly destination = { name: 'destination' };
+  readonly destination = node('destination', {});
   readonly log: string[] = [];
-  readonly gains: { gain: { value: number } }[] = [];
+  readonly gains: (FakeNode & { gain: ReturnType<typeof param> })[] = [];
+  readonly oscillators: (FakeNode & { frequency: ReturnType<typeof param> })[] = [];
+  readonly sources: (FakeNode & { playbackRate: { value: number } })[] = [];
   buffersCreated = 0;
+  outputLatency = 0.02;
+  baseLatency = 0.01;
 
   resume(): Promise<void> {
     this.state = 'running';
@@ -29,16 +58,25 @@ class FakeContext {
   }
 
   createGain() {
-    const gain = {
-      gain: {
-        value: 1,
-        setValueAtTime: () => undefined,
-        linearRampToValueAtTime: () => undefined,
-      },
-      connect: () => undefined,
-    };
+    const gain = node('gain', { gain: param() });
     this.gains.push(gain);
     return gain;
+  }
+
+  limiter: FakeNode | undefined;
+
+  createDynamicsCompressor() {
+    return (this.limiter = node('limiter', {
+      threshold: param(),
+      knee: param(),
+      ratio: param(),
+      attack: param(),
+      release: param(),
+    }));
+  }
+
+  createBiquadFilter() {
+    return node('filter', { type: 'lowpass', frequency: param() });
   }
 
   createBuffer(_channels: number, length: number) {
@@ -48,26 +86,30 @@ class FakeContext {
   }
 
   createBufferSource() {
-    return {
-      buffer: null as unknown,
+    const source = node('source', {
+      buffer: null,
       playbackRate: { value: 1 },
-      connect: () => undefined,
-      start: () => {
-        this.log.push('sound');
+      start: (at = 0) => {
+        this.log.push(at > this.currentTime ? `sound@${at.toFixed(3)}` : 'sound');
       },
-    };
+    });
+    this.sources.push(source);
+    return source;
   }
 
   createOscillator() {
-    return {
+    const oscillator = node('oscillator', {
       type: 'sine',
-      frequency: { value: 0 },
-      connect: () => undefined,
-      start: (at: number) => {
-        this.log.push(`note@${at.toFixed(3)}`);
+      frequency: param(0),
+      start: (at?: number) => {
+        this.log.push(at === undefined ? 'oscillator' : `note@${at.toFixed(3)}`);
       },
-      stop: () => undefined,
-    };
+      stop: () => {
+        this.log.push('stop');
+      },
+    });
+    this.oscillators.push(oscillator);
+    return oscillator;
   }
 }
 
@@ -103,6 +145,36 @@ describe('zzfxGenerate', () => {
       expect(samples.length).toBeGreaterThan(0);
       expect(Math.max(...samples.map(Math.abs))).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('renderBell', () => {
+  it('peaks at 0.9 and ends in silence', () => {
+    for (const tone of [
+      { inharmonicity: 0, sustain: 0 },
+      { inharmonicity: 1, sustain: 1 },
+    ]) {
+      const samples = renderBell(tone, 8000);
+      expect(Math.max(...samples.map(Math.abs))).toBeCloseTo(0.9, 5);
+      expect(Math.abs(samples.at(-1) ?? 1)).toBeLessThan(1e-3);
+    }
+  });
+
+  it('rings longer with more sustain', () => {
+    expect(renderBell({ inharmonicity: 0, sustain: 1 }, 8000).length).toBeGreaterThan(
+      renderBell({ inharmonicity: 0, sustain: 0 }, 8000).length * 3,
+    );
+  });
+
+  it('repeats exactly once a cycle of its base pitch when pure, and not when stretched', () => {
+    const rate = BELL_BASE_HZ * 40; // 40 samples per cycle.
+    const drift = (inharmonicity: number): number => {
+      const samples = renderBell({ inharmonicity, sustain: 1 }, rate);
+      let total = 0;
+      for (let i = 2000; i < 2400; i += 1) total += Math.abs((samples[i] ?? 0) - (samples[i + 40] ?? 0));
+      return total;
+    };
+    expect(drift(1)).toBeGreaterThan(drift(0) * 3);
   });
 });
 
@@ -145,18 +217,78 @@ describe('Audio', () => {
     audio.dispose();
   });
 
-  it('sets the master level from volume, and to zero when sound is off', () => {
+  it('routes effects and music through their own levels, a master switch and a limiter', () => {
     const { audio, context, settings } = rig({ enabled: true, volume: 0.5 });
     audio.unlock();
-    const master = context.gains[0];
-    expect(master?.gain.value).toBe(0.5);
+    const limiter = context.limiter;
+    expect(limiter?.to).toEqual([context.destination]);
+    const master = context.gains.find((gain) => gain.to.includes(limiter as FakeNode));
+    const buses = context.gains.filter((gain) => gain.to.includes(master as FakeNode));
+    expect(buses).toHaveLength(2);
+    const [effects, music] = buses;
+    expect(master?.gain.value).toBe(1);
+    expect(effects?.gain.value).toBe(0.5);
+    expect(music?.gain.value).toBe(0.6); // The default music volume.
     settings.enabled = false;
     audio.applyLevel();
     expect(master?.gain.value).toBe(0);
     settings.enabled = true;
     settings.volume = 7;
     audio.applyLevel();
-    expect(master?.gain.value).toBe(1);
+    expect(effects?.gain.value).toBe(1);
+    audio.dispose();
+  });
+
+  it('starts a sound at a given audio time', () => {
+    const { audio, context } = rig();
+    audio.unlock();
+    audio.play('coin', { when: 0.5 });
+    expect(context.log).toContain('sound@0.500');
+    audio.dispose();
+  });
+
+  it('lets at most four of the same sound start within 50 ms', () => {
+    const { audio, context } = rig();
+    audio.unlock();
+    for (let i = 0; i < 10; i += 1) audio.play('blip');
+    audio.play('coin');
+    expect(context.log.filter((entry) => entry === 'sound')).toHaveLength(5);
+    context.currentTime = 0.1;
+    audio.play('blip');
+    expect(context.log.filter((entry) => entry === 'sound')).toHaveLength(6);
+    audio.dispose();
+  });
+
+  it('reports the heard time as the audio clock less the output delay', () => {
+    const { audio, context } = rig();
+    expect(audio.heardTime()).toBeNull();
+    audio.unlock();
+    context.currentTime = 3;
+    expect(audio.heardTime()).toBeCloseTo(2.98, 6);
+    audio.dispose();
+  });
+
+  it('pitches bells by playback rate, rendering each rounded tone once', () => {
+    const { audio, context } = rig();
+    audio.unlock();
+    audio.bell(440, { inharmonicity: 0, sustain: 1 });
+    audio.bell(330, { inharmonicity: 0.01, sustain: 0.99 });
+    audio.bell(220, { inharmonicity: 1, sustain: 0 });
+    expect(context.buffersCreated).toBe(2);
+    expect(context.sources.map((source) => source.playbackRate.value)).toEqual([2, 1.5, 1]);
+    audio.dispose();
+  });
+
+  it('starts a drone once unlocked, beating its second voice beatHz above the first', () => {
+    const { audio, context } = rig();
+    const drone = audio.drone({ freq: 110, beatHz: 4, volume: 0.5, cutoff: 800 });
+    expect(context.oscillators).toHaveLength(0);
+    audio.unlock();
+    expect(context.oscillators.map((oscillator) => oscillator.frequency.value)).toEqual([110, 114]);
+    drone.set({ beatHz: 0 });
+    expect(context.oscillators.map((oscillator) => oscillator.frequency.value)).toEqual([110, 110]);
+    drone.stop();
+    expect(context.log.filter((entry) => entry === 'stop')).toHaveLength(2);
     audio.dispose();
   });
 

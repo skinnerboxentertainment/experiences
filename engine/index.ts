@@ -1,13 +1,19 @@
 export {
   Audio,
+  BELL_BASE_HZ,
+  Drone,
   SOUNDS,
   noteFrequency,
+  renderBell,
   vibrate,
   type AudioOptions,
+  type BellTone,
+  type DroneSettings,
   type MusicOptions,
   type PlayOptions,
   type SoundName,
 } from './audio.js';
+export { BeatClock } from './beat.js';
 export { CollisionWorld, Mover, type MoverConfig, type RayHit } from './collision.js';
 export { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
 export {

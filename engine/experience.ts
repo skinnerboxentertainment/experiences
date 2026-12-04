@@ -16,7 +16,8 @@ import {
   type View,
   type ViewSize,
 } from '../kit/index.js';
-import { Audio, vibrate, type PlayOptions, type SoundName } from './audio.js';
+import { Audio, vibrate, type BellTone, type Drone, type DroneSettings, type PlayOptions, type SoundName } from './audio.js';
+import { BeatClock } from './beat.js';
 import { CollisionWorld } from './collision.js';
 import { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
 import { Controls, type ControlsConfig } from './controls.js';
@@ -86,6 +87,10 @@ export class Experience {
   readonly hud: Hud;
   readonly optionsPanel: OptionsPanel;
   readonly audio: Audio;
+  /** The music's tempo and beat count, on `musicTime()`. Change it with `beat.setBpm(bpm, app.musicTime())`. */
+  readonly beat = new BeatClock();
+  private musicSource: 'page' | 'audio' = 'page';
+  private lastAudioTime = 0;
   /** Animations that run with game time and pause with the game. */
   readonly tweens = new Tweens();
   readonly shake = new Shake();
@@ -143,7 +148,11 @@ export class Experience {
       storageKey: `${config.storageKey}.controls`,
     });
     this.options = options;
-    this.audio = new Audio({ enabled: () => options.get('sound'), volume: () => options.get('volume') });
+    this.audio = new Audio({
+      enabled: () => options.get('sound'),
+      volume: () => options.get('volume'),
+      music: () => options.get('music'),
+    });
     options.subscribe(() => {
       this.audio.applyLevel();
     });
@@ -273,6 +282,35 @@ export class Experience {
   /** Plays a sound effect by name (see `SOUNDS`) or ZzFX parameters. */
   sound(sound: SoundName | ZzfxParams, options?: PlayOptions): void {
     this.audio.play(sound, options);
+  }
+
+  /** Strikes a singing-bowl bell at `freq` hertz; see `BellTone` for its colour. */
+  bell(freq: number, tone: BellTone, options?: Omit<PlayOptions, 'pitch'>): void {
+    this.audio.bell(freq, tone, options);
+  }
+
+  /** Starts a held tone of two voices that beat against each other; glide it with `set`. */
+  drone(settings: DroneSettings): Drone {
+    return this.audio.drone(settings);
+  }
+
+  /**
+   * Seconds on the clock music keeps time to: when sound now playing reaches the
+   * player's ears. Before sound is unlocked it follows the page clock, so beats still
+   * advance; it switches to the audio clock once sound starts.
+   */
+  musicTime(): number {
+    const heard = this.audio.heardTime();
+    const page = performance.now() / 1000;
+    const source = heard === null ? 'page' : 'audio';
+    const time = heard ?? page;
+    if (source !== this.musicSource) {
+      // Carry the beat count across the change of clock, so the beat never jumps.
+      this.beat.rebase(this.musicSource === 'page' ? page : this.lastAudioTime, time);
+      this.musicSource = source;
+    }
+    if (heard !== null) this.lastAudioTime = heard;
+    return time;
   }
 
   /** Vibrates on phones that support it (Android), unless the player turned it off. */
