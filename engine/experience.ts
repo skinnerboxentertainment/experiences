@@ -152,6 +152,7 @@ export class Experience {
       enabled: () => options.get('sound'),
       volume: () => options.get('volume'),
       music: () => options.get('music'),
+      delay: () => options.get('soundDelay'),
     });
     options.subscribe(() => {
       this.audio.applyLevel();

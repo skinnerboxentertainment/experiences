@@ -268,6 +268,15 @@ describe('Audio', () => {
     audio.dispose();
   });
 
+  it('also takes off a delay the player sets, for headphones the browser does not report', () => {
+    const context = new FakeContext();
+    const audio = new Audio({ delay: () => 0.2, createContext: () => context as unknown as AudioContext });
+    audio.unlock();
+    context.currentTime = 3;
+    expect(audio.heardTime()).toBeCloseTo(2.78, 6);
+    audio.dispose();
+  });
+
   it('pitches bells by playback rate, rendering each rounded tone once', () => {
     const { audio, context } = rig();
     audio.unlock();

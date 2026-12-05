@@ -125,6 +125,11 @@ export interface AudioOptions {
   readonly volume?: () => number;
   /** Music volume 0 to 1 (drones and `playMusic`), read with the others. Default 0.6. */
   readonly music?: () => number;
+  /**
+   * Extra seconds between playing a sound and hearing it that the browser does not
+   * report, such as Bluetooth headphones; taken off `heardTime`. Default 0.
+   */
+  readonly delay?: () => number;
   /** Creates the audio context. Defaults to the browser's `AudioContext`. */
   readonly createContext?: () => AudioContext;
 }
@@ -206,7 +211,8 @@ export class Audio {
     const context = this.context;
     if (context?.state !== 'running') return null;
     const latency = context.outputLatency || context.baseLatency || 0;
-    return context.currentTime - latency;
+    const extra = Math.max(0, this.options.delay?.() ?? 0);
+    return context.currentTime - latency - (Number.isFinite(extra) ? extra : 0);
   }
 
   /** Re-reads `enabled` and the volumes. Call after any changes. Levels glide, so they never click. */

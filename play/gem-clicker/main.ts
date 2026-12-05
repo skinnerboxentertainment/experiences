@@ -2,9 +2,12 @@ import * as THREE from 'three';
 import { createExperience, ease, formatNumber } from '../../engine/index.js';
 import { createBeams, createForceField, createNebula, createShockwave, createWarp, gemShader, type Look } from './look.js';
 
+/** Shards a perfectly aligned tap pays before upgrades, and what each pick and drone adds. */
+const PAY = 10;
+
 const UPGRADES = [
-  { field: 'picks', title: 'Sharper pick', detail: '+1 shard per tap', baseCost: 10, growth: 1.5 },
-  { field: 'drones', title: 'Mining drone', detail: '+1 shard per second', baseCost: 25, growth: 1.6 },
+  { field: 'picks', title: 'Sharper pick', detail: `+${PAY} shards per tap`, baseCost: 100, growth: 1.5 },
+  { field: 'drones', title: 'Mining drone', detail: `+${PAY} shards per second`, baseCost: 250, growth: 1.6 },
 ] as const;
 
 function cost(upgrade: (typeof UPGRADES)[number], owned: number): number {
@@ -60,6 +63,18 @@ type TuningField = (typeof TUNING)[number]['field'];
 /** Alignment at which the gem snaps and locks, and below which a lock breaks. */
 const LOCK_AT = 0.95;
 const UNLOCK_AT = 0.9;
+/** How near the beat, in seconds either side, a tap must land to count as Perfect. */
+const PERFECT_WINDOW = 0.09;
+/** Above this tapping heat a tap is mashing, and cannot be Perfect however it lands. */
+const CALM_HEAT = 2.3;
+/** Seconds to catch the gem after Overdrive flings it, for an Encore. */
+const ENCORE_WINDOW = 7;
+/** Encores past this stop raising the Overdrive multiplier (x3 plus one per Encore). */
+const ENCORE_MAX = 3;
+/** Seconds between uses of Realign, so it rescues a lost gem without replacing the skill. */
+const REALIGN_COOLDOWN = 60;
+/** A soft, low thump on every beat, so the rhythm can be heard as well as seen. */
+const PULSE = [0.4, 0, 70, 0.002, 0.03, 0.12, 0, 1, -3];
 
 const COLD = new THREE.Color(0x0d0f1a);
 const app = createExperience({ storageKey: 'gem-clicker', background: COLD.getHex() });
@@ -135,7 +150,8 @@ const material = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 
 gemShader(material, look);
 const crystal = new THREE.Mesh(geometry, material);
 // Start a little out of line, so the first tap has something clear to fix.
-const START = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0).normalize(), 0.7);
+// Turned well out of true (about 40% aligned), so play starts cold, grey and quiet.
+const START = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0.3).normalize(), 1.85);
 crystal.quaternion.copy(START);
 app.scene.add(crystal);
 const gemHalo = halo(0xfff2d0);
@@ -219,8 +235,8 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.9';
-const flow = app.flow({ title: 'Resonance', hint: 'Bring the gem into alignment', score: false, version: VERSION });
+const VERSION = 'v0.10';
+const flow = app.flow({ title: 'Resonance', hint: 'Tap the glowing corner on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
 // tuned, slowing as it nears alignment and falling still at the lock.
@@ -243,6 +259,8 @@ const rig = app.orbitRig({
   maxDistance: 16,
 });
 const save = app.save({
+  /** 10 once shards are counted at ten per tap; older saves are scaled up on load. */
+  economy: 0,
   shards: 0,
   picks: 0,
   drones: 0,
@@ -303,12 +321,26 @@ const items = UPGRADES.map((upgrade) =>
   }),
 );
 
+// Saves from before shards were counted in tens: scale them up once.
+if (save.data.economy < PAY) {
+  save.data.shards *= PAY;
+  save.data.economy = PAY;
+  save.save();
+}
+
+/** Game time at which Realign can be used again. */
+let realignAt = 0;
 // Under the two upgrades, so both stay in view without scrolling on a small screen.
-shop.item({
+const realign = shop.item({
   title: 'Realign',
-  detail: 'Snap the gem back into perfect alignment',
+  detail: `Snap the gem back into alignment. Once a minute`,
   action: 'Reset',
   onPress() {
+    if (time < realignAt) {
+      thud(-12, 0.4);
+      return;
+    }
+    realignAt = time + REALIGN_COOLDOWN;
     crystal.quaternion.identity();
     spin.set(0, 0, 0);
     pending.set(0, 0, 0);
@@ -343,6 +375,9 @@ const startOver = shop.item({
     quarter = 0;
     streak = 0;
     heat = 0;
+    encore = 0;
+    encoreUntil = 0;
+    realignAt = 0;
     chime([12, 7, 3, 0], 0.07, 0.7);
     app.popup('Fresh start', crystal.position, { color: '#ffffff', size: 26 });
     shop.close();
@@ -371,9 +406,15 @@ let freeze = 0;
 /** Recent tapping rate: +1 a tap, fading by about 1.5 a second. */
 let heat = 0;
 let locked = false;
+/** Perfect taps in a row; each adds 2% to the pay of the next. */
 let streak = 0;
-let lastTap = -Infinity;
 let time = 0;
+/** Encores in the current chain; each adds one to the Overdrive multiplier. */
+let encore = 0;
+/** Game time by which a flung gem must lock again for an Encore; 0 when not waiting. */
+let encoreUntil = 0;
+/** The last beat a pulse was scheduled for. */
+let pulsedBeat = -1;
 /** 0 to 1; fills while locked, and at 1 sets off Overdrive. */
 let resonance = 0;
 /** Seconds of Overdrive left; 0 when not in Overdrive. */
@@ -387,8 +428,12 @@ function alignment(): number {
   return 1 - angle / Math.PI;
 }
 
+function multiplier(): number {
+  return overdrive > 0 ? 3 + encore : locked ? 2 : 1;
+}
+
 function payout(): number {
-  return alignment() ** tuning('falloff') * (overdrive > 0 ? 3 : locked ? 2 : 1);
+  return alignment() ** tuning('falloff') * multiplier();
 }
 
 /** Where a corner currently points, in world space. */
@@ -407,6 +452,22 @@ function burstSockets(count: number, speed: number): void {
 function lockIn(): void {
   locked = true;
   save.data.locks += 1;
+  if (encoreUntil > 0) {
+    // Caught the flung gem in time: the chain goes on, a step higher.
+    encoreUntil = 0;
+    encore = Math.min(ENCORE_MAX, encore + 1);
+    resonance = 0.5;
+    quarter = 2;
+    const lift = encore * 2;
+    chime([lift, lift + 7, lift + 12, lift + 16, lift + 19], 0.045, 0.9);
+    burstSockets(20, 4);
+    ringOut(crystal.position, 0xffe066, 8);
+    app.popup(`ENCORE x${3 + encore}`, crystal.position, { color: '#ffe066', size: 34 });
+    app.shake.add(0.3);
+    app.vibrate([20, 30, 20, 30, 40]);
+    save.save();
+    return;
+  }
   chime([0, 7, 12, 16], 0.05, 0.8);
   app.tweens.delay(0.2, () => {
     app.sound('success');
@@ -435,7 +496,7 @@ function startOverdrive(): void {
   burstSockets(30, 5);
   app.burst(crystal.position, { color: 0xffffff, count: 60, speed: 8, life: 0.8 });
   ringOut(crystal.position, 0xffe066, 10);
-  app.popup('OVERDRIVE x3', crystal.position, { color: '#ffe066', size: 38 });
+  app.popup(`OVERDRIVE x${3 + encore}`, crystal.position, { color: '#ffe066', size: 38 });
   app.shake.add(0.45);
   app.vibrate([30, 40, 30, 40, 60]);
 }
@@ -445,6 +506,20 @@ function endOverdrive(): void {
   resonance = 0;
   quarter = 0;
   chime([12, 7, 3, 0], 0.07, 0.6);
+  // The gem is flung out of true. Catch it (lock it again) in time for an Encore.
+  locked = false;
+  spin.add(jolt.randomDirection().multiplyScalar(3));
+  encoreUntil = time + ENCORE_WINDOW;
+  ringOut(crystal.position, 0xffffff, 6);
+  app.popup('Catch it!', crystal.position, { color: '#ffffff', size: 28 });
+  app.shake.add(0.3);
+}
+
+/** The Encore window ran out: the chain is over. */
+function missEncore(): void {
+  encoreUntil = 0;
+  encore = 0;
+  thud(-12, 0.5);
 }
 
 const toCamera = new THREE.Vector3();
@@ -460,12 +535,20 @@ controls.onTap((tap) => {
   const index = ALIGNMENTS.indexOf(corner);
   field.ripple(hit.point);
   const aligned = alignment();
-  const tier = locked || overdrive > 0 ? 'perfect' : aligned >= 0.5 ? 'good' : 'dull';
+  // Perfect is earned: a calm tap that lands on the beat, as heard.
+  heat += 1;
+  const offBeat = Math.abs(app.beat.nearest(app.musicTime()).offset);
+  const onBeat = offBeat <= PERFECT_WINDOW && heat < CALM_HEAT;
+  const tier = aligned < 0.5 ? 'dull' : onBeat ? 'perfect' : 'good';
+  // A run of Perfects builds a bonus; an off-beat tap halves it, a dull one ends it.
+  streak = tier === 'perfect' ? streak + 1 : tier === 'good' ? Math.floor(streak / 2) : 0;
 
   // Pay out at the alignment the gem had when it was tapped, then turn it.
-  const gain = (1 + save.data.picks) * payout();
+  // Perfect pays double, an off-beat tap half: rhythm, not speed, is what earns.
+  const bonus = (tier === 'perfect' ? 2 : 0.5) * (1 + 0.02 * Math.min(streak, 25));
+  const gain = Math.max(1, Math.round(PAY * (1 + save.data.picks) * payout() * bonus));
   save.data.shards += gain;
-  const shown = formatNumber(Math.round(gain * 10) / 10);
+  const shown = formatNumber(gain);
 
   const strength = tuning('push');
   if (tuning('tapStyle') === 1) {
@@ -481,16 +564,15 @@ controls.onTap((tap) => {
     toCamera.copy(app.camera.position).sub(hit.point).normalize();
     torque.crossVectors(lever, toCamera).multiplyScalar(-strength * 1.1);
   }
-  // Every tap also forces a random shift that grows with the tapping rate, so calm taps
-  // barely disturb the gem and frantic ones shake a lock loose. Overdrive holds it still.
-  heat += 1;
-  if (overdrive <= 0) torque.add(jolt.randomDirection().multiplyScalar(tuning('jolt') * strength * heat * 0.5));
-  // Calm taps on a lock feed resonance a little.
-  if (locked && overdrive <= 0 && heat < 3) resonance = Math.min(1, resonance + 0.02);
+  // An off-beat tap also forces a random shift, growing with the tapping rate, so
+  // mashing shakes a lock loose. Perfect taps land clean; Overdrive holds the gem still.
+  if (overdrive <= 0 && tier !== 'perfect') {
+    torque.add(jolt.randomDirection().multiplyScalar(tuning('jolt') * strength * (0.5 + heat) * 0.8));
+  }
+  // Perfect taps on a lock feed resonance.
+  if (locked && overdrive <= 0 && tier === 'perfect') resonance = Math.min(1, resonance + 0.05);
 
-  // Quick, well-aligned taps climb a ladder of notes; a dull tap starts it over.
-  streak = tier !== 'dull' && time - lastTap < 0.8 ? streak + 1 : 0;
-  lastTap = time;
+  // A run of Perfects climbs the notes of the chord.
   const step = LADDER[Math.min(streak, LADDER.length - 1)] ?? 0;
   // Misaligned taps ring flat, always the same way, so "off" can be heard and learned.
   const sour = -(1 - aligned) * 0.7;
@@ -516,7 +598,7 @@ controls.onTap((tap) => {
   if (overdrive > 0) chime([corner.note + 7, corner.note + 12], 0.045, 0.5);
   if (streak > 0 && streak % 5 === 0) {
     app.sound(SPARKLE, { pitch: semitones(step) });
-    app.popup(`Streak ${streak}`, crystal.position, { color: '#ffffff', size: 20 });
+    app.popup(`Streak ${streak} +${2 * Math.min(streak, 25)}%`, crystal.position, { color: '#ffffff', size: 20 });
   }
   material.emissive.set(corner.color);
   material.emissiveIntensity = tier === 'perfect' ? 1.1 : 0.6;
@@ -537,7 +619,7 @@ controls.onTap((tap) => {
   app.burst(hit.point, { color: 0xffffff, count: 10, speed: 6, size: 0.08, life: 0.4 });
   app.burst(hit.point, { color: corner.color, count: overdrive > 0 ? 36 : 24, speed: 3, size: 0.18, life: 0.6, gravity: -1 });
   ringOut(hit.point, corner.color, 2.4);
-  app.popup(`+${shown}!`, hit.point, { color: '#ffe066', size: overdrive > 0 ? 38 : 32 });
+  app.popup(`+${shown} Perfect`, hit.point, { color: '#ffe066', size: overdrive > 0 ? 38 : 32 });
   app.shake.add(overdrive > 0 ? 0.28 : 0.22);
   app.vibrate([15, 30, 25]);
   squash(1.28, 0.8, 0.4);
@@ -573,6 +655,7 @@ app.onUpdate((dt) => {
     startOver.update({ action: 'Start over' });
   }
   heat *= Math.exp(-1.5 * dt);
+  if (encoreUntil > 0 && time > encoreUntil) missEncore();
 
   if (freeze > 0) {
     freeze -= dt;
@@ -608,7 +691,8 @@ app.onUpdate((dt) => {
     resonance = Math.max(0, overdrive / tuning('overdrive'));
     if (overdrive <= 0) endOverdrive();
   } else {
-    resonance = locked ? Math.min(1, resonance + dt / tuning('fill')) : Math.max(0, resonance - 0.06 * dt);
+    // Holding a lock fills it slowly; Perfect taps (above) fill it much faster.
+    resonance = locked ? Math.min(1, resonance + dt / (2 * tuning('fill'))) : Math.max(0, resonance - 0.06 * dt);
     const reached = Math.floor(resonance * 4);
     if (reached > quarter && reached < 4) {
       // Each quarter of the meter rings one note higher.
@@ -633,6 +717,12 @@ app.onUpdate((dt) => {
   const now = app.musicTime();
   if (bpm !== app.beat.bpm) app.beat.setBpm(bpm, now);
   const beat = Math.exp(-6 * app.beat.phase(now));
+  // Schedule each beat's thump a moment ahead on the audio clock, so it lands exactly.
+  const nextBeat = Math.ceil(app.beat.beatAt(now));
+  if (nextBeat !== pulsedBeat && app.beat.timeOfBeat(nextBeat) - now < 0.1) {
+    pulsedBeat = nextBeat;
+    app.sound(PULSE, { volume: 0.5 + 0.5 * intensity, when: app.beat.timeOfBeat(nextBeat) });
+  }
   look.uPulse.value = beat * (locked ? 0.1 + 0.25 * resonance : 0.04);
 
   // The hum: beating with how far out of true the gem is, opening up with intensity.
@@ -688,11 +778,18 @@ app.onUpdate((dt) => {
   });
 
   const rate = payout();
-  save.data.shards += save.data.drones * rate * dt;
+  save.data.shards += PAY * save.data.drones * rate * dt;
 
   shards.set(Math.floor(save.data.shards));
   alignmentStat.set(locked ? 'LOCKED' : `${Math.round(aligned * 100)}%`);
-  resonanceStat.set(overdrive > 0 ? `x3 ${Math.ceil(overdrive)}s` : `${Math.floor(resonance * 100)}%`);
+  resonanceStat.set(
+    overdrive > 0
+      ? `x${multiplier()} ${Math.ceil(overdrive)}s`
+      : encoreUntil > 0
+        ? `Catch ${Math.ceil(encoreUntil - time)}s`
+        : `${Math.floor(resonance * 100)}%`,
+  );
+  realign.update({ action: time < realignAt ? `${Math.ceil(realignAt - time)}s` : 'Reset' });
   UPGRADES.forEach((upgrade, index) => {
     const owned = save.data[upgrade.field];
     const price = cost(upgrade, owned);
@@ -712,5 +809,5 @@ app.start();
 
 // Lets a dev-server smoke test read game state from the console.
 if (import.meta.env.DEV) Object.assign(window, {
-    demo: { app, controls, rig, crystal, save, shop, spin, state: () => ({ resonance, overdrive, intensity, locked }) },
+    demo: { app, controls, rig, crystal, save, shop, spin, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time }) },
   });
