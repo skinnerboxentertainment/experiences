@@ -10,7 +10,7 @@ import { defineOptions } from '../../engine/index.js';
  * - Flow: the rules and pacing of a session.
  * - Juice: the extra response layered on top. Each effect can be switched off on its
  *   own, and `juice` scales them all together.
- * - Experimental: features still being tried in hand, off by default.
+ * - Debug: views that show what the game is doing, for tuning by sight. Off by default.
  */
 export const TUNING = defineOptions({
   // Feel
@@ -66,4 +66,12 @@ export const TUNING = defineOptions({
   beatThump: { type: 'toggle', label: 'Beat thump', group: 'Juice', default: true },
   shimmer: { type: 'toggle', label: 'Shimmer and sparkle sounds', group: 'Juice', default: true },
   haptics: { type: 'toggle', label: 'Haptics', group: 'Juice', default: true },
+
+  // Debug
+  forceArrows: { type: 'toggle', label: 'Tap force arrows', group: 'Debug', default: false },
+  spinAxis: { type: 'toggle', label: 'Spin axis', group: 'Debug', default: false },
+  tapDots: { type: 'toggle', label: 'Tap marks on the gem', group: 'Debug', default: false },
+  tapReadout: { type: 'toggle', label: 'Tap numbers', group: 'Debug', default: false },
+  arrowScale: { type: 'range', label: 'Arrow length x', group: 'Debug', default: 2, min: 0.25, max: 3, step: 0.25 },
+  gemSpeed: { type: 'range', label: 'Gem motion speed', group: 'Debug', default: 1, min: 0.1, max: 1, step: 0.1 },
 });
