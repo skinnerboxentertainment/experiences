@@ -226,3 +226,15 @@ describe('Shake', () => {
     expect(ratio).toBeCloseTo(0.25);
   });
 });
+
+describe('Shake scale', () => {
+  it('multiplies what add raises, and 0 turns shaking off', () => {
+    const shake = new Shake();
+    shake.scale = 0.5;
+    shake.add(0.4);
+    expect(shake.level).toBeCloseTo(0.2, 9);
+    shake.scale = 0;
+    shake.add(1);
+    expect(shake.level).toBeCloseTo(0.2, 9);
+  });
+});

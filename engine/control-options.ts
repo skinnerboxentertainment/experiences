@@ -14,6 +14,16 @@ export const CONTROL_OPTIONS = defineOptions({
     step: 0.02,
   },
   vibration: { type: 'toggle', label: 'Vibration', default: true },
+  motion: {
+    type: 'choice',
+    label: 'Motion',
+    default: 'auto',
+    choices: [
+      { value: 'auto', label: 'Follow device' },
+      { value: 'full', label: 'Full' },
+      { value: 'reduced', label: 'Reduced' },
+    ],
+  },
   lookSensitivity: {
     type: 'range',
     label: 'Look sensitivity',
@@ -45,3 +55,11 @@ export const CONTROL_OPTIONS = defineOptions({
 });
 
 export type ControlOptions = Options<typeof CONTROL_OPTIONS>;
+
+/**
+ * Whether to tone motion down: as the player chose, or with `auto`, as the device's
+ * reduce-motion setting asks.
+ */
+export function motionReduced(setting: string, deviceAsks: boolean): boolean {
+  return setting === 'reduced' || (setting === 'auto' && deviceAsks);
+}

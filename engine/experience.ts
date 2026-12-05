@@ -11,6 +11,7 @@ import {
   mountJoystickView,
   mountOptionsPanel,
   safeLocalStorage,
+  type OptionSchema,
   toNdc,
   type OptionsPanel,
   type View,
@@ -19,7 +20,7 @@ import {
 import { Audio, vibrate, type BellTone, type Drone, type DroneSettings, type PlayOptions, type SoundName } from './audio.js';
 import { BeatClock } from './beat.js';
 import { CollisionWorld } from './collision.js';
-import { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
+import { CONTROL_OPTIONS, motionReduced, type ControlOptions } from './control-options.js';
 import { Controls, type ControlsConfig } from './controls.js';
 import { GameFlow, type FlowConfig } from './flow.js';
 import { FlowView } from './flow-view.js';
@@ -89,6 +90,7 @@ export class Experience {
   readonly audio: Audio;
   /** The music's tempo and beat count, on `musicTime()`. Change it with `beat.setBpm(bpm, app.musicTime())`. */
   readonly beat = new BeatClock();
+  private motionQuery: MediaQueryList | null | undefined;
   private musicSource: 'page' | 'audio' = 'page';
   private lastAudioTime = 0;
   /** Animations that run with game time and pause with the game. */
@@ -351,6 +353,40 @@ export class Experience {
     this.renderer.setAnimationLoop(this.frame);
   }
 
+  /**
+   * True when motion should be toned down: the player chose Reduced, or left Motion on
+   * Follow device and the device asks for reduced motion. Screen shake is then off;
+   * experiences should also calm their own camera moves, flashes and fast effects.
+   */
+  get reducedMotion(): boolean {
+    this.motionQuery ??= typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+    return motionReduced(this.options.get('motion'), this.motionQuery?.matches ?? false);
+  }
+
+  /**
+   * Feel, flow and juice settings for this experience, described by a schema like the
+   * options': saved per experience, listed under their `group` headings in a Tuning
+   * panel that the gear's options open (marked with a tuning fork), and adjustable
+   * live while playing. `?tune=key=value,...` in the address applies overrides, and
+   * `?tune=reset` restores the defaults; both are saved like any change.
+   */
+  tuning<const S extends OptionSchema>(schema: S, title = 'Tuning'): Options<S> {
+    const tuning = new Options(schema, { storageKey: `${this.storageKey}.tuning` });
+    const overrides = new URLSearchParams(location.search).get('tune');
+    if (overrides) tuning.applyOverrides(overrides);
+    const panel = mountOptionsPanel(this.stage, tuning, title);
+    this.optionsPanel.addLink(
+      title,
+      () => {
+        this.optionsPanel.close();
+        this.gameFlow?.resume();
+        panel.open();
+      },
+      tuningForkIcon(),
+    );
+    return tuning;
+  }
+
   dispose(): void {
     this.renderer.setAnimationLoop(null);
     this.saveAll();
@@ -374,6 +410,7 @@ export class Experience {
     const view = this.view;
     this.resize(view);
     this.shake.remove(this.camera);
+    this.shake.scale = this.reducedMotion ? 0 : 1;
 
     this.input.update(now);
     this.gamepads.update(now);

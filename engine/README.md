@@ -187,7 +187,7 @@ const fire = app.hud.action('Fire', shoot);    // button in the bottom bar
 const shop = app.hud.sheet('Upgrades');        // tab that opens a scrolling list
 const item = shop.item({ title: 'Drill', detail: '+1 per tap', action: '10', onPress: buy });
 item.update({ action: '15', enabled: coins >= 15 });
-const tuning = app.settingsSheet('Tuning');    // no tab: a tuning-fork row in the gear's options panel opens it
+const extras = app.settingsSheet('Extras');    // no tab: a row in the gear's options panel opens it
 ```
 
 HUD elements are part of the page, so a press on them never reaches the 3D world.
@@ -203,6 +203,36 @@ save.save();          // store now, after something that must not be lost
 
 State is a flat record of numbers, strings and booleans. A stored field is used only if
 its type matches its default, so fields can be added or changed between releases.
+
+## Tuning: feel, flow and juice
+
+Keep every number that shapes how an experience feels in one typed list, not scattered
+through the code, so each can be tried in hand and switched off on its own.
+
+```ts
+// tuning.ts
+export const TUNING = defineOptions({
+  push: { type: 'range', label: 'Push strength', group: 'Feel', default: 1, min: 0.25, max: 2.5, step: 0.25 },
+  encore: { type: 'toggle', label: 'Fling and Encore', group: 'Flow', default: true },
+  shake: { type: 'toggle', label: 'Screen shake', group: 'Juice', default: true },
+});
+
+// main.ts
+const tune = app.tuning(TUNING);   // a tuning-fork row in the gear's options panel opens it
+if (tune.get('shake')) app.shake.add(0.2);
+```
+
+- Group settings as Feel (how input answers), Flow (rules and pacing), Juice (extra
+  response: give each effect its own switch, and scale them with one amount) and
+  Experimental (new mechanics, off by default until they prove themselves).
+- Changes save on the device, apart from the game's own save. The panel's Reset returns
+  every setting to its default.
+- `?tune=key=value,key=value` in the address sets settings (toggles take `on`/`off`;
+  values out of range are clamped), and `?tune=reset` resets them, so a build can be
+  shared with a setting already changed.
+- `app.reducedMotion` is true when the player, or their device, asks for less motion.
+  Screen shake already stops then; also calm camera moves and fast backgrounds.
+- `app.settingsSheet(title)` is still there for a list of buttons rather than settings.
 
 ## What has been verified
 

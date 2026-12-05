@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Options, defineOptions, type StorageLike } from '../kit/index.js';
+import { Options, defineOptions, parseOverrides, type StorageLike } from '../kit/index.js';
 
 const SCHEMA = defineOptions({
   sensitivity: { type: 'range', label: 'Sensitivity', default: 1, min: 0.25, max: 3, step: 0.25 },
@@ -157,5 +157,40 @@ describe('Options', () => {
     const storage = new MemoryStorage();
     new Options(SCHEMA, { storage }).set('invertY', true);
     expect(storage.items.size).toBe(0);
+  });
+});
+
+describe('parseOverrides', () => {
+  it('reads each kind of option and ignores unknown keys and bad values', () => {
+    expect(parseOverrides('invertY=on,sensitivity=2,controls=always', SCHEMA)).toEqual({
+      invertY: true,
+      sensitivity: 2,
+      controls: 'always',
+    });
+    expect(parseOverrides('invertY=0, sensitivity = 0.5 ', SCHEMA)).toEqual({ invertY: false, sensitivity: 0.5 });
+    expect(parseOverrides('nope=1,invertY=maybe,sensitivity=lots,controls=never', SCHEMA)).toEqual({});
+    expect(parseOverrides('', SCHEMA)).toEqual({});
+  });
+
+  it('clamps and snaps ranges like any other change', () => {
+    expect(parseOverrides('sensitivity=99', SCHEMA)).toEqual({ sensitivity: 3 });
+    expect(parseOverrides('sensitivity=1.1', SCHEMA)).toEqual({ sensitivity: 1 });
+  });
+});
+
+describe('Options.applyOverrides', () => {
+  it('applies and saves the values it can read, and returns their keys', () => {
+    const storage = new MemoryStorage();
+    const options = new Options(SCHEMA, { storageKey: 'k', storage });
+    expect(options.applyOverrides('invertY=yes,bogus=1')).toEqual(['invertY']);
+    expect(options.get('invertY')).toBe(true);
+    expect(saved(storage)).toMatchObject({ invertY: true });
+  });
+
+  it('restores the defaults for "reset"', () => {
+    const options = new Options(SCHEMA);
+    options.set('sensitivity', 2);
+    options.applyOverrides('reset');
+    expect(options.get('sensitivity')).toBe(1);
   });
 });

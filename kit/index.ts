@@ -56,6 +56,7 @@ export {
 export {
   Options,
   defineOptions,
+  parseOverrides,
   safeLocalStorage,
   type ChoiceSpec,
   type OptionSchema,

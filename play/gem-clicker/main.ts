@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { createExperience, ease, formatNumber } from '../../engine/index.js';
+import { createExperience, ease, formatNumber, type BurstOptions, type PopupOptions } from '../../engine/index.js';
 import { createBeams, createForceField, createNebula, createShockwave, createWarp, gemShader, type Look } from './look.js';
+import { TUNING } from './tuning.js';
 
 /** Shards a perfectly aligned tap pays before upgrades, and what each pick and drone adds. */
 const PAY = 10;
@@ -41,43 +42,18 @@ const DULL = { inharmonicity: 1, sustain: 0 };
 const HUM_HZ = 110;
 /** Fastest beating, in beats per second, with the gem far out of true. */
 const HUM_MAX_BEAT = 12;
-/** The beat everything pulses to: slow while cold, a step faster each resonance quarter. */
-const BPM = { base: 90, perQuarter: 8, overdrive: 120 };
-
-/**
- * Feel settings, changed from the Tuning sheet while playing so they can be tried in
- * hand. Each steps through its choices; `save` holds the index of the choice.
- */
-const TUNING = [
-  { field: 'tapStyle', title: 'Tap', detail: 'Twist turns the tapped corner toward its socket; poke pushes the gem away', choices: [['Twist', 1], ['Poke', 0]] },
-  { field: 'push', title: 'Push strength', detail: 'How far one tap turns the gem', choices: [['Soft', 0.5], ['Medium', 1], ['Hard', 2]] },
-  { field: 'jolt', title: 'Jolt', detail: 'The random shift every tap forces on the gem, growing as taps come faster', choices: [['Off', 0], ['Light', 0.2], ['Medium', 0.3], ['Hard', 0.45]] },
-  { field: 'damping', title: 'Spin-down', detail: 'How fast the gem stops turning after a tap', choices: [['Slippery', 0.4], ['Normal', 1.2], ['Sticky', 3.5]] },
-  { field: 'drift', title: 'Drift', detail: 'The gem wandering on its own, once it has first locked', choices: [['Off', 0], ['Gentle', 0.12], ['Strong', 0.35]] },
-  { field: 'falloff', title: 'Falloff', detail: 'How hard misalignment cuts the payout', choices: [['Gentle', 1], ['Sharp', 2], ['Brutal', 4]] },
-  { field: 'fill', title: 'Resonance', detail: 'Seconds of holding a lock to fill the meter', choices: [['Fast', 6], ['Normal', 12], ['Slow', 20]] },
-  { field: 'overdrive', title: 'Overdrive', detail: 'Seconds Overdrive lasts', choices: [['Short', 5], ['Normal', 8], ['Long', 12]] },
-] as const;
-type TuningField = (typeof TUNING)[number]['field'];
-
 /** Alignment at which the gem snaps and locks, and below which a lock breaks. */
 const LOCK_AT = 0.95;
 const UNLOCK_AT = 0.9;
-/** How near the beat, in seconds either side, a tap must land to count as Perfect. */
-const PERFECT_WINDOW = 0.09;
-/** Above this tapping heat a tap is mashing, and cannot be Perfect however it lands. */
-const CALM_HEAT = 2.3;
-/** Seconds to catch the gem after Overdrive flings it, for an Encore. */
-const ENCORE_WINDOW = 7;
 /** Encores past this stop raising the Overdrive multiplier (x3 plus one per Encore). */
 const ENCORE_MAX = 3;
-/** Seconds between uses of Realign, so it rescues a lost gem without replacing the skill. */
-const REALIGN_COOLDOWN = 60;
 /** A soft, low thump on every beat, so the rhythm can be heard as well as seen. */
 const PULSE = [0.4, 0, 70, 0.002, 0.03, 0.12, 0, 1, -3];
 
 const COLD = new THREE.Color(0x0d0f1a);
 const app = createExperience({ storageKey: 'gem-clicker', background: COLD.getHex() });
+// Feel, flow and juice settings (see tuning.ts), live-adjustable from the gear.
+const tune = app.tuning(TUNING);
 app.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x1a1030, 2));
 const sun = new THREE.DirectionalLight(0xffffff, 2);
 sun.position.set(3, 5, 2);
@@ -149,10 +125,12 @@ const material = new THREE.MeshStandardMaterial({ vertexColors: true, emissive: 
 // The gem's look follows intensity: see look.ts.
 gemShader(material, look);
 const crystal = new THREE.Mesh(geometry, material);
-// Start a little out of line, so the first tap has something clear to fix.
-// Turned well out of true (about 40% aligned), so play starts cold, grey and quiet.
-const START = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0.3).normalize(), 1.85);
-crystal.quaternion.copy(START);
+// Where play starts: well out of true (about 40% aligned), so it starts cold, grey and
+// quiet; or, with Start out of true switched off, only a little out (about 78%).
+const START_COLD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0.3).normalize(), 1.85);
+const START_WARM = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 1, 0).normalize(), 0.7);
+const startPose = (): THREE.Quaternion => (tune.get('coldStart') ? START_COLD : START_WARM);
+crystal.quaternion.copy(startPose());
 app.scene.add(crystal);
 const gemHalo = halo(0xfff2d0);
 app.scene.add(gemHalo);
@@ -219,13 +197,16 @@ const starMaterial = new THREE.PointsMaterial({
 });
 const stars = new THREE.Points(starGeometry, starMaterial);
 app.scene.add(stars);
-app.scene.add(createNebula(look));
-app.scene.add(createWarp(look));
+const nebula = createNebula(look);
+app.scene.add(nebula);
+const warp = createWarp(look);
+app.scene.add(warp);
 
 // An expanding ring for perfect taps, locks and Overdrive.
 const shockwave = createShockwave();
 app.scene.add(shockwave.mesh);
 function ringOut(at: THREE.Vector3, color: number, size: number): void {
+  if (!tune.get('rings')) return;
   shockwave.mesh.position.copy(at);
   shockwave.mesh.lookAt(app.camera.position);
   shockwave.mesh.scale.setScalar(size / 2);
@@ -235,7 +216,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.10';
+const VERSION = 'v0.11';
 const flow = app.flow({ title: 'Resonance', hint: 'Tap the glowing corner on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -266,21 +247,53 @@ const save = app.save({
   drones: 0,
   locks: 0,
   overdrives: 0,
-  tapStyle: 0,
-  push: 1,
-  jolt: 2,
-  damping: 1,
-  drift: 1,
-  falloff: 1,
-  fill: 1,
-  overdrive: 1,
 });
 
-function tuning(field: TuningField): number {
-  const setting = TUNING.find((entry) => entry.field === field);
-  const choice = setting?.choices[save.data[field]] ?? setting?.choices[0];
-  return choice?.[1] ?? 0;
-}
+/**
+ * Juice: every extra response goes through here, so each can be switched off on its own
+ * (see tuning.ts) and the Juice amount scales them together. Reduced motion (an engine
+ * option that follows the device) also calms the camera.
+ */
+const juice = {
+  get amount(): number {
+    return tune.get('juice');
+  },
+  shake(trauma: number): void {
+    if (tune.get('shake')) app.shake.add(trauma * this.amount);
+  },
+  burst(at: THREE.Vector3, options: BurstOptions): void {
+    const count = Math.round((options.count ?? 16) * this.amount);
+    if (tune.get('particles') && count > 0) app.burst(at, { ...options, count });
+  },
+  popup(text: string, at: THREE.Vector3, options: PopupOptions): void {
+    if (tune.get('popups')) app.popup(text, at, options);
+  },
+  vibrate(pattern: number | readonly number[]): void {
+    if (tune.get('haptics')) app.vibrate(pattern);
+  },
+  squash(wide: number, tall: number, duration: number): void {
+    if (!tune.get('squash')) return;
+    const k = this.amount;
+    crystal.scale.set(1 + (wide - 1) * k, 1 + (tall - 1) * k, 1 + (wide - 1) * k);
+    app.tweens.to(crystal.scale, { x: 1, y: 1, z: 1 }, { duration, ease: ease.elasticOut });
+  },
+  /** A quick push of the camera toward the gem and back. */
+  punch(depth: number): void {
+    if (!tune.get('cameraPunch') || app.reducedMotion) return;
+    // Measured from where the camera rests, so rapid punches cannot ratchet it inward.
+    punchHome ??= rig.distance;
+    const home = punchHome;
+    app.tweens.cancel(rig);
+    rig.distance = Math.max(6, home - depth * this.amount);
+    app.tweens.to(rig, { distance: home }, { duration: 0.25, ease: ease.backOut, onComplete: () => (punchHome = null) });
+  },
+  /** Seconds to hold the gem still on a big hit, or 0. */
+  hitStop(seconds: number): number {
+    return tune.get('hitStop') ? seconds : 0;
+  },
+};
+/** The camera distance a punch returns to, while one is under way. */
+let punchHome: number | null = null;
 
 /** Rings notes (semitones from A4) one after another on the audio clock, so they stay even. */
 function chime(notes: readonly number[], gap: number, volume = 1): void {
@@ -316,7 +329,7 @@ const items = UPGRADES.map((upgrade) =>
       save.data[upgrade.field] += 1;
       save.save();
       chime([0, 4, 7, 12], 0.06);
-      app.burst(crystal.position, { color: 0xffe066, count: 40, speed: 6 });
+      juice.burst(crystal.position, { color: 0xffe066, count: 40, speed: 6 });
     },
   }),
 );
@@ -333,20 +346,20 @@ let realignAt = 0;
 // Under the two upgrades, so both stay in view without scrolling on a small screen.
 const realign = shop.item({
   title: 'Realign',
-  detail: `Snap the gem back into alignment. Once a minute`,
+  detail: 'Snap the gem back into alignment, now and then',
   action: 'Reset',
   onPress() {
     if (time < realignAt) {
       thud(-12, 0.4);
       return;
     }
-    realignAt = time + REALIGN_COOLDOWN;
+    realignAt = time + tune.get('realignCooldown');
     crystal.quaternion.identity();
     spin.set(0, 0, 0);
     pending.set(0, 0, 0);
     app.sound('success');
     ringOut(crystal.position, 0xffffff, 5);
-    app.popup('Realigned', crystal.position, { color: '#ffffff', size: 24 });
+    juice.popup('Realigned', crystal.position, { color: '#ffffff', size: 24 });
   },
 });
 /** Until when (in game seconds) a second tap on Start over confirms it. */
@@ -366,7 +379,7 @@ const startOver = shop.item({
     startOver.update({ action: 'Start over' });
     Object.assign(save.data, { shards: 0, picks: 0, drones: 0, locks: 0, overdrives: 0 });
     save.save();
-    crystal.quaternion.copy(START);
+    crystal.quaternion.copy(startPose());
     spin.set(0, 0, 0);
     pending.set(0, 0, 0);
     locked = false;
@@ -379,24 +392,10 @@ const startOver = shop.item({
     encoreUntil = 0;
     realignAt = 0;
     chime([12, 7, 3, 0], 0.07, 0.7);
-    app.popup('Fresh start', crystal.position, { color: '#ffffff', size: 26 });
+    juice.popup('Fresh start', crystal.position, { color: '#ffffff', size: 26 });
     shop.close();
   },
 });
-// The feel settings stay out of the bottom bar; the gear's options panel opens them.
-const tuningSheet = app.settingsSheet('Tuning');
-const tuningItems = TUNING.map((setting) =>
-  tuningSheet.item({
-    title: setting.title,
-    detail: setting.detail,
-    action: '',
-    onPress() {
-      save.data[setting.field] = (save.data[setting.field] + 1) % setting.choices.length;
-      save.save();
-      app.sound('click');
-    },
-  }),
-);
 
 /** Angular velocity in world space, radians per second about its direction. */
 const spin = new THREE.Vector3();
@@ -433,7 +432,7 @@ function multiplier(): number {
 }
 
 function payout(): number {
-  return alignment() ** tuning('falloff') * multiplier();
+  return alignment() ** tune.get('falloff') * multiplier();
 }
 
 /** Where a corner currently points, in world space. */
@@ -444,7 +443,7 @@ function pointing(entry: Alignment, out: THREE.Vector3): THREE.Vector3 {
 function burstSockets(count: number, speed: number): void {
   ALIGNMENTS.forEach((entry, index) => {
     const socket = sockets[index];
-    if (socket) app.burst(socket.position, { color: entry.color, count, speed, life: 0.6 });
+    if (socket) juice.burst(socket.position, { color: entry.color, count, speed, life: 0.6 });
     kicks[index] = 1;
   });
 }
@@ -462,9 +461,9 @@ function lockIn(): void {
     chime([lift, lift + 7, lift + 12, lift + 16, lift + 19], 0.045, 0.9);
     burstSockets(20, 4);
     ringOut(crystal.position, 0xffe066, 8);
-    app.popup(`ENCORE x${3 + encore}`, crystal.position, { color: '#ffe066', size: 34 });
-    app.shake.add(0.3);
-    app.vibrate([20, 30, 20, 30, 40]);
+    juice.popup(`ENCORE x${3 + encore}`, crystal.position, { color: '#ffe066', size: 34 });
+    juice.shake(0.3);
+    juice.vibrate([20, 30, 20, 30, 40]);
     save.save();
     return;
   }
@@ -474,9 +473,9 @@ function lockIn(): void {
   });
   burstSockets(14, 2.5);
   ringOut(crystal.position, 0xffffff, 7);
-  app.popup('LOCKED x2', crystal.position, { color: '#ffffff', size: 30 });
-  app.shake.add(0.2);
-  app.vibrate([15, 40, 25]);
+  juice.popup('LOCKED x2', crystal.position, { color: '#ffffff', size: 30 });
+  juice.shake(0.2);
+  juice.vibrate([15, 40, 25]);
   if (save.data.locks === 1) app.hud.toast('Locked! Hold it to build resonance. It drifts from now on');
   save.save();
 }
@@ -488,17 +487,17 @@ function unlock(): void {
 }
 
 function startOverdrive(): void {
-  overdrive = tuning('overdrive');
+  overdrive = tune.get('overdrive');
   save.data.overdrives += 1;
   save.save();
   chime([0, 4, 7, 12, 16, 19, 24], 0.05);
   app.sound('powerup');
   burstSockets(30, 5);
-  app.burst(crystal.position, { color: 0xffffff, count: 60, speed: 8, life: 0.8 });
+  juice.burst(crystal.position, { color: 0xffffff, count: 60, speed: 8, life: 0.8 });
   ringOut(crystal.position, 0xffe066, 10);
-  app.popup(`OVERDRIVE x${3 + encore}`, crystal.position, { color: '#ffe066', size: 38 });
-  app.shake.add(0.45);
-  app.vibrate([30, 40, 30, 40, 60]);
+  juice.popup(`OVERDRIVE x${3 + encore}`, crystal.position, { color: '#ffe066', size: 38 });
+  juice.shake(0.45);
+  juice.vibrate([30, 40, 30, 40, 60]);
 }
 
 function endOverdrive(): void {
@@ -506,13 +505,14 @@ function endOverdrive(): void {
   resonance = 0;
   quarter = 0;
   chime([12, 7, 3, 0], 0.07, 0.6);
+  if (!tune.get('encore')) return;
   // The gem is flung out of true. Catch it (lock it again) in time for an Encore.
   locked = false;
-  spin.add(jolt.randomDirection().multiplyScalar(3));
-  encoreUntil = time + ENCORE_WINDOW;
+  spin.add(jolt.randomDirection().multiplyScalar(tune.get('fling')));
+  encoreUntil = time + tune.get('encoreWindow');
   ringOut(crystal.position, 0xffffff, 6);
-  app.popup('Catch it!', crystal.position, { color: '#ffffff', size: 28 });
-  app.shake.add(0.3);
+  juice.popup('Catch it!', crystal.position, { color: '#ffffff', size: 28 });
+  juice.shake(0.3);
 }
 
 /** The Encore window ran out: the chain is over. */
@@ -538,26 +538,27 @@ controls.onTap((tap) => {
   // Perfect is earned: a calm tap that lands on the beat, as heard.
   heat += 1;
   const offBeat = Math.abs(app.beat.nearest(app.musicTime()).offset);
-  const onBeat = offBeat <= PERFECT_WINDOW && heat < CALM_HEAT;
+  const onBeat = offBeat <= tune.get('beatWindow') && heat < tune.get('calmHeat');
   const tier = aligned < 0.5 ? 'dull' : onBeat ? 'perfect' : 'good';
   // A run of Perfects builds a bonus; an off-beat tap halves it, a dull one ends it.
   streak = tier === 'perfect' ? streak + 1 : tier === 'good' ? Math.floor(streak / 2) : 0;
 
   // Pay out at the alignment the gem had when it was tapped, then turn it.
   // Perfect pays double, an off-beat tap half: rhythm, not speed, is what earns.
-  const bonus = (tier === 'perfect' ? 2 : 0.5) * (1 + 0.02 * Math.min(streak, 25));
+  const bonus = (tier === 'perfect' ? tune.get('perfectPay') : tune.get('offBeatPay')) * (1 + 0.02 * Math.min(streak, 25));
   const gain = Math.max(1, Math.round(PAY * (1 + save.data.picks) * payout() * bonus));
   save.data.shards += gain;
   const shown = formatNumber(gain);
 
-  const strength = tuning('push');
-  if (tuning('tapStyle') === 1) {
+  const strength = tune.get('push');
+  if (tune.get('tapStyle') === 'twist') {
     // Twist: the tapped corner turns toward its own socket, more gently as it nears it.
     pointing(corner, home);
     const error = home.angleTo(corner.corner);
     torque.crossVectors(home, corner.corner);
     if (torque.lengthSq() < 1e-6) torque.set(0, 0, 0);
-    else torque.normalize().multiplyScalar(strength * (0.6 * error + 0.05) * tuning('damping'));
+    // Scaled by spin-down, so a twist carries the same distance however sticky the gem.
+    else torque.normalize().multiplyScalar(strength * (0.6 * error + 0.05) * tune.get('spinDown'));
   } else {
     // Poke: the tapped spot moves away from the viewer, like pushing it with a finger.
     lever.copy(hit.point).sub(crystal.position);
@@ -567,10 +568,10 @@ controls.onTap((tap) => {
   // An off-beat tap also forces a random shift, growing with the tapping rate, so
   // mashing shakes a lock loose. Perfect taps land clean; Overdrive holds the gem still.
   if (overdrive <= 0 && tier !== 'perfect') {
-    torque.add(jolt.randomDirection().multiplyScalar(tuning('jolt') * strength * (0.5 + heat) * 0.8));
+    torque.add(jolt.randomDirection().multiplyScalar(tune.get('jolt') * strength * (0.5 + heat) * 0.8));
   }
   // Perfect taps on a lock feed resonance.
-  if (locked && overdrive <= 0 && tier === 'perfect') resonance = Math.min(1, resonance + 0.05);
+  if (locked && overdrive <= 0 && tier === 'perfect') resonance = Math.min(1, resonance + tune.get('perfectFill'));
 
   // A run of Perfects climbs the notes of the chord.
   const step = LADDER[Math.min(streak, LADDER.length - 1)] ?? 0;
@@ -586,54 +587,50 @@ controls.onTap((tap) => {
   if (tier === 'dull') {
     // Barely registers: a quiet, dull strike, grey text, a small wobble.
     app.bell(freq, DULL, { volume: 0.45 });
-    app.popup(`+${shown}`, hit.point, { color: '#6b7080', size: 15 });
-    squash(0.92, 1.08, 0.2);
+    juice.popup(`+${shown}`, hit.point, { color: '#6b7080', size: 15 });
+    juice.squash(0.92, 1.08, 0.2);
     spin.add(torque);
     return;
   }
 
   app.bell(freq, tone, { volume });
   // The hotter the play, the more shimmer each tap carries: a pure octave above.
-  if (intensity > 0.5) app.bell(freq * 2, PURE, { volume: (intensity - 0.5) * 0.9 });
+  if (intensity > 0.5 && tune.get('shimmer')) app.bell(freq * 2, PURE, { volume: (intensity - 0.5) * 0.9 });
   if (overdrive > 0) chime([corner.note + 7, corner.note + 12], 0.045, 0.5);
   if (streak > 0 && streak % 5 === 0) {
-    app.sound(SPARKLE, { pitch: semitones(step) });
-    app.popup(`Streak ${streak} +${2 * Math.min(streak, 25)}%`, crystal.position, { color: '#ffffff', size: 20 });
+    if (tune.get('shimmer')) app.sound(SPARKLE, { pitch: semitones(step) });
+    juice.popup(`Streak ${streak} +${2 * Math.min(streak, 25)}%`, crystal.position, { color: '#ffffff', size: 20 });
   }
-  material.emissive.set(corner.color);
-  material.emissiveIntensity = tier === 'perfect' ? 1.1 : 0.6;
-  app.tweens.to(material, { emissiveIntensity: 0 }, { duration: 0.25, ease: ease.quadOut });
+  if (tune.get('flash')) {
+    material.emissive.set(corner.color);
+    material.emissiveIntensity = (tier === 'perfect' ? 1.1 : 0.6) * Math.min(1, juice.amount);
+    app.tweens.to(material, { emissiveIntensity: 0 }, { duration: 0.25, ease: ease.quadOut });
+  }
 
   if (tier === 'good') {
-    app.burst(hit.point, { color: corner.color, count: 10, speed: 2.5, size: 0.1, life: 0.5, gravity: -1 });
-    app.popup(`+${shown} ${corner.name}`, hit.point, { color, size: 22 });
-    app.shake.add(0.06);
-    app.vibrate(10);
-    squash(1.18, 0.86, 0.35);
+    juice.burst(hit.point, { color: corner.color, count: 10, speed: 2.5, size: 0.1, life: 0.5, gravity: -1 });
+    juice.popup(`+${shown} ${corner.name}`, hit.point, { color, size: 22 });
+    juice.shake(0.06);
+    juice.vibrate(10);
+    juice.squash(1.18, 0.86, 0.35);
     spin.add(torque);
     return;
   }
 
   // Perfect: a held beat, a ring, a punch of the camera and the biggest numbers.
-  app.sound(SPARKLE, { pitch: semitones(corner.note + 12), volume: 0.5 });
-  app.burst(hit.point, { color: 0xffffff, count: 10, speed: 6, size: 0.08, life: 0.4 });
-  app.burst(hit.point, { color: corner.color, count: overdrive > 0 ? 36 : 24, speed: 3, size: 0.18, life: 0.6, gravity: -1 });
+  if (tune.get('shimmer')) app.sound(SPARKLE, { pitch: semitones(corner.note + 12), volume: 0.5 });
+  juice.burst(hit.point, { color: 0xffffff, count: 10, speed: 6, size: 0.08, life: 0.4 });
+  juice.burst(hit.point, { color: corner.color, count: overdrive > 0 ? 36 : 24, speed: 3, size: 0.18, life: 0.6, gravity: -1 });
   ringOut(hit.point, corner.color, 2.4);
-  app.popup(`+${shown} Perfect`, hit.point, { color: '#ffe066', size: overdrive > 0 ? 38 : 32 });
-  app.shake.add(overdrive > 0 ? 0.28 : 0.22);
-  app.vibrate([15, 30, 25]);
-  squash(1.28, 0.8, 0.4);
-  const distance = rig.distance;
-  rig.distance = Math.max(6, distance - 0.4);
-  app.tweens.to(rig, { distance }, { duration: 0.25, ease: ease.backOut });
-  freeze = 0.06;
-  pending.add(torque);
+  juice.popup(`+${shown} Perfect`, hit.point, { color: '#ffe066', size: overdrive > 0 ? 38 : 32 });
+  juice.shake(overdrive > 0 ? 0.28 : 0.22);
+  juice.vibrate([15, 30, 25]);
+  juice.squash(1.28, 0.8, 0.4);
+  juice.punch(0.4);
+  freeze = juice.hitStop(0.06);
+  if (freeze > 0) pending.add(torque);
+  else spin.add(torque);
 });
-
-function squash(wide: number, tall: number, duration: number): void {
-  crystal.scale.set(wide, tall, wide);
-  app.tweens.to(crystal.scale, { x: 1, y: 1, z: 1 }, { duration, ease: ease.elasticOut });
-}
 
 /** Moves `current` toward `target`, faster on the way up than on the way down. */
 function approach(current: number, target: number, up: number, down: number, dt: number): number {
@@ -665,12 +662,12 @@ app.onUpdate((dt) => {
     }
   } else {
     // Drift starts once the gem has first locked; a lock holds it steadier; Overdrive stills it.
-    const drift = save.data.locks > 0 && overdrive <= 0 ? tuning('drift') * (locked ? 0.5 : 1) : 0;
+    const drift = save.data.locks > 0 && overdrive <= 0 ? tune.get('drift') * (locked ? 0.5 : 1) : 0;
     if (drift > 0) {
       wander.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(drift * 6 * dt);
       spin.add(wander);
     }
-    spin.multiplyScalar(Math.exp(-tuning('damping') * dt));
+    spin.multiplyScalar(Math.exp(-tune.get('spinDown') * dt));
     const speed = spin.length();
     if (speed > 1e-5) {
       axis.copy(spin).divideScalar(speed);
@@ -683,21 +680,21 @@ app.onUpdate((dt) => {
   const aligned = alignment();
   if (!locked && aligned >= LOCK_AT && spin.length() < 0.8) lockIn();
   else if (locked && aligned < UNLOCK_AT) unlock();
-  if (locked) crystal.quaternion.slerp(identity, 1 - Math.exp(-(overdrive > 0 ? 6 : 1.2) * dt));
+  if (locked) crystal.quaternion.slerp(identity, 1 - Math.exp(-(overdrive > 0 ? 6 : tune.get('magnet')) * dt));
 
   // Resonance fills while locked and drains slowly when not; full sets off Overdrive.
   if (overdrive > 0) {
     overdrive -= dt;
-    resonance = Math.max(0, overdrive / tuning('overdrive'));
+    resonance = Math.max(0, overdrive / tune.get('overdrive'));
     if (overdrive <= 0) endOverdrive();
   } else {
     // Holding a lock fills it slowly; Perfect taps (above) fill it much faster.
-    resonance = locked ? Math.min(1, resonance + dt / (2 * tuning('fill'))) : Math.max(0, resonance - 0.06 * dt);
+    resonance = locked ? Math.min(1, resonance + dt / tune.get('holdFill')) : Math.max(0, resonance - 0.06 * dt);
     const reached = Math.floor(resonance * 4);
     if (reached > quarter && reached < 4) {
       // Each quarter of the meter rings one note higher.
       chime([7 + reached * 5], 0);
-      app.sound(SPARKLE, { pitch: semitones(reached * 2), volume: 0.4 });
+      if (tune.get('shimmer')) app.sound(SPARKLE, { pitch: semitones(reached * 2), volume: 0.4 });
       kicks.fill(0.6);
     }
     quarter = reached;
@@ -713,30 +710,38 @@ app.onUpdate((dt) => {
   look.uOverdrive.value = approach(look.uOverdrive.value, overdrive > 0 ? 1 : 0, 4, 1.5, dt);
   // The beat: a little faster each resonance quarter and fastest in Overdrive. Everything
   // that pulses follows it, so the eye learns the rhythm the music keeps.
-  const bpm = overdrive > 0 ? BPM.overdrive : BPM.base + BPM.perQuarter * Math.min(3, quarter);
+  const bpm = overdrive > 0 ? tune.get('overdriveBpm') : tune.get('bpm') + tune.get('bpmStep') * Math.min(3, quarter);
   const now = app.musicTime();
   if (bpm !== app.beat.bpm) app.beat.setBpm(bpm, now);
-  const beat = Math.exp(-6 * app.beat.phase(now));
+  // With the visual beat pulse off, things that pulse hold steady at a middle level.
+  const beat = tune.get('beatPulse') ? Math.exp(-6 * app.beat.phase(now)) : 0.4;
   // Schedule each beat's thump a moment ahead on the audio clock, so it lands exactly.
   const nextBeat = Math.ceil(app.beat.beatAt(now));
   if (nextBeat !== pulsedBeat && app.beat.timeOfBeat(nextBeat) - now < 0.1) {
     pulsedBeat = nextBeat;
-    app.sound(PULSE, { volume: 0.5 + 0.5 * intensity, when: app.beat.timeOfBeat(nextBeat) });
+    if (tune.get('beatThump')) app.sound(PULSE, { volume: 0.5 + 0.5 * intensity, when: app.beat.timeOfBeat(nextBeat) });
   }
-  look.uPulse.value = beat * (locked ? 0.1 + 0.25 * resonance : 0.04);
+  look.uPulse.value = tune.get('beatPulse') ? beat * (locked ? 0.1 + 0.25 * resonance : 0.04) : 0;
 
   // The hum: beating with how far out of true the gem is, opening up with intensity.
   const outOfTrue = 1 - THREE.MathUtils.clamp((aligned - 0.4) / (LOCK_AT - 0.4), 0, 1);
   hum.set({
     beatHz: locked || overdrive > 0 ? 0 : HUM_MAX_BEAT * outOfTrue ** 1.5,
     cutoff: 250 + 2200 * intensity ** 2,
-    volume: 0.22 + 0.2 * intensity,
+    volume: tune.get('hum') ? 0.22 + 0.2 * intensity : 0,
   });
   look.uTime.value = time;
   const od = look.uOverdrive.value;
   cageBeams.flow.value = THREE.MathUtils.smoothstep(intensity, 0.4, 0.9);
   for (let i = 0; i < edgeEnds.count / 2; i++) cageBeams.setStrength(i, 0.22 + 0.5 * intensity + 0.3 * od);
   field.update(dt);
+  const glowOn = tune.get('glow');
+  gemHalo.visible = glowOn;
+  for (const socketHalo of socketHalos) socketHalo.visible = glowOn;
+  const backdropOn = tune.get('backdrop');
+  nebula.visible = backdropOn;
+  stars.visible = backdropOn;
+  warp.visible = backdropOn && !app.reducedMotion;
   gemHalo.material.opacity = intensity * 0.35 + od * 0.35;
   gemHalo.scale.setScalar(4 + 3 * intensity + od * 2 + look.uPulse.value * 4);
   starMaterial.opacity = 0.12 + 0.6 * intensity;
@@ -744,7 +749,7 @@ app.onUpdate((dt) => {
   stars.rotation.y += dt * (0.01 + 0.6 * od);
   stars.rotation.x += dt * 0.15 * od;
   background.copy(COLD).lerp(WARM, intensity * 0.6 + od * 0.4);
-  rig.yaw += dt * 0.25 * od;
+  if (tune.get('orbit') && !app.reducedMotion) rig.yaw += dt * 0.25 * od;
   rig.drive(controls);
 
   // Tethers and sockets: the worst corner pulses, to say "tap this one".
@@ -799,15 +804,11 @@ app.onUpdate((dt) => {
       enabled: save.data.shards >= price,
     });
   });
-  TUNING.forEach((setting, index) => {
-    const choice = setting.choices[save.data[setting.field]] ?? setting.choices[0];
-    tuningItems[index]?.update({ action: choice[0] });
-  });
 });
 
 app.start();
 
 // Lets a dev-server smoke test read game state from the console.
 if (import.meta.env.DEV) Object.assign(window, {
-    demo: { app, controls, rig, crystal, save, shop, spin, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time }) },
+    demo: { app, controls, rig, crystal, save, shop, spin, tune, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time }) },
   });

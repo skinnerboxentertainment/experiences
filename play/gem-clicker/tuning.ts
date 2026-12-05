@@ -1,0 +1,69 @@
+import { defineOptions } from '../../engine/index.js';
+
+/**
+ * Every feel, flow and juice setting of Resonance, in one place. The game reads these
+ * instead of fixed numbers; the gear's Tuning panel changes them live, and
+ * `?tune=key=value,...` in the address overrides them (for example
+ * `?tune=shake=off,beatWindow=0.12`, or `?tune=reset`).
+ *
+ * - Feel: how the gem answers a touch.
+ * - Flow: the rules and pacing of a session.
+ * - Juice: the extra response layered on top. Each effect can be switched off on its
+ *   own, and `juice` scales them all together.
+ * - Experimental: features still being tried in hand, off by default.
+ */
+export const TUNING = defineOptions({
+  // Feel
+  tapStyle: {
+    type: 'choice',
+    label: 'Tap style',
+    group: 'Feel',
+    default: 'twist',
+    choices: [
+      { value: 'twist', label: 'Twist to socket' },
+      { value: 'poke', label: 'Poke away' },
+    ],
+  },
+  push: { type: 'range', label: 'Push strength', group: 'Feel', default: 1, min: 0.25, max: 2.5, step: 0.25 },
+  jolt: { type: 'range', label: 'Off-beat jolt', group: 'Feel', default: 0.3, min: 0, max: 0.6, step: 0.05 },
+  spinDown: { type: 'range', label: 'Spin-down', group: 'Feel', default: 1.2, min: 0.2, max: 4, step: 0.1 },
+  magnet: { type: 'range', label: 'Lock magnet', group: 'Feel', default: 1.2, min: 0.2, max: 6, step: 0.2 },
+  beatWindow: { type: 'range', label: 'Beat window (s)', group: 'Feel', default: 0.09, min: 0.04, max: 0.16, step: 0.01 },
+  calmHeat: { type: 'range', label: 'Mash limit', group: 'Feel', default: 2.3, min: 1.5, max: 4, step: 0.1 },
+
+  // Flow
+  coldStart: { type: 'toggle', label: 'Start out of true', group: 'Flow', default: true },
+  drift: { type: 'range', label: 'Drift', group: 'Flow', default: 0.12, min: 0, max: 0.5, step: 0.02 },
+  falloff: { type: 'range', label: 'Misalignment falloff', group: 'Flow', default: 2, min: 0.5, max: 4, step: 0.5 },
+  perfectPay: { type: 'range', label: 'Perfect pay x', group: 'Flow', default: 2, min: 1, max: 4, step: 0.25 },
+  offBeatPay: { type: 'range', label: 'Off-beat pay x', group: 'Flow', default: 0.5, min: 0.1, max: 1, step: 0.1 },
+  holdFill: { type: 'range', label: 'Lock fill time (s)', group: 'Flow', default: 24, min: 6, max: 60, step: 2 },
+  perfectFill: { type: 'range', label: 'Resonance per Perfect', group: 'Flow', default: 0.05, min: 0, max: 0.15, step: 0.01 },
+  overdrive: { type: 'range', label: 'Overdrive time (s)', group: 'Flow', default: 8, min: 3, max: 15, step: 1 },
+  encore: { type: 'toggle', label: 'Fling and Encore', group: 'Flow', default: true },
+  encoreWindow: { type: 'range', label: 'Encore catch time (s)', group: 'Flow', default: 7, min: 3, max: 12, step: 1 },
+  fling: { type: 'range', label: 'Fling strength', group: 'Flow', default: 3, min: 0, max: 6, step: 0.5 },
+  realignCooldown: { type: 'range', label: 'Realign cooldown (s)', group: 'Flow', default: 60, min: 0, max: 120, step: 10 },
+  bpm: { type: 'range', label: 'Tempo (bpm)', group: 'Flow', default: 90, min: 60, max: 140, step: 2 },
+  bpmStep: { type: 'range', label: 'Tempo rise per quarter', group: 'Flow', default: 8, min: 0, max: 16, step: 2 },
+  overdriveBpm: { type: 'range', label: 'Overdrive tempo', group: 'Flow', default: 120, min: 80, max: 160, step: 2 },
+
+  // Juice
+  juice: { type: 'range', label: 'Juice amount', group: 'Juice', default: 1, min: 0, max: 1.5, step: 0.1 },
+  shake: { type: 'toggle', label: 'Screen shake', group: 'Juice', default: true },
+  hitStop: { type: 'toggle', label: 'Hit-stop on Perfect', group: 'Juice', default: true },
+  cameraPunch: { type: 'toggle', label: 'Camera punch', group: 'Juice', default: true },
+  squash: { type: 'toggle', label: 'Squash and stretch', group: 'Juice', default: true },
+  particles: { type: 'toggle', label: 'Particles', group: 'Juice', default: true },
+  popups: { type: 'toggle', label: 'Number popups', group: 'Juice', default: true },
+  rings: { type: 'toggle', label: 'Shockwave rings', group: 'Juice', default: true },
+  flash: { type: 'toggle', label: 'Facet flash', group: 'Juice', default: true },
+  glow: { type: 'toggle', label: 'Halos', group: 'Juice', default: true },
+  beatPulse: { type: 'toggle', label: 'Visual beat pulse', group: 'Juice', default: true },
+  backdrop: { type: 'toggle', label: 'Nebula, stars and warp', group: 'Juice', default: true },
+  orbit: { type: 'toggle', label: 'Overdrive camera orbit', group: 'Juice', default: true },
+  hum: { type: 'toggle', label: 'Tuning hum', group: 'Juice', default: true },
+  beatThump: { type: 'toggle', label: 'Beat thump', group: 'Juice', default: true },
+  shimmer: { type: 'toggle', label: 'Shimmer and sparkle sounds', group: 'Juice', default: true },
+  haptics: { type: 'toggle', label: 'Haptics', group: 'Juice', default: true },
+});

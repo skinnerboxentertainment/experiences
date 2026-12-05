@@ -9,6 +9,8 @@ export class Shake {
   amplitude = 0.35;
   /** Trauma lost per second. Default 1.5. */
   decay = 1.5;
+  /** Multiplies every `add`: 0 turns shaking off, as reduced motion does. Default 1. */
+  scale = 1;
   private trauma = 0;
   private time = 0;
   private readonly applied = new THREE.Vector3();
@@ -19,7 +21,7 @@ export class Shake {
 
   /** Adds trauma, 0 to 1; 0.3 is a bump, 1 an explosion. */
   add(amount: number): void {
-    this.trauma = Math.min(1, Math.max(0, this.trauma + amount));
+    this.trauma = Math.min(1, Math.max(0, this.trauma + amount * this.scale));
   }
 
   /** Offset for this moment; zero when calm. */
