@@ -5,6 +5,14 @@ export const CONTROL_OPTIONS = defineOptions({
   sound: { type: 'toggle', label: 'Sound', default: true },
   volume: { type: 'range', label: 'Effects volume', default: 0.8, min: 0, max: 1, step: 0.1 },
   music: { type: 'range', label: 'Music volume', default: 0.6, min: 0, max: 1, step: 0.1 },
+  soundDelay: {
+    type: 'range',
+    label: 'Sound delay (s)',
+    default: 0,
+    min: 0,
+    max: 0.3,
+    step: 0.02,
+  },
   vibration: { type: 'toggle', label: 'Vibration', default: true },
   lookSensitivity: {
     type: 'range',
