@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createExperience, ease, formatNumber, type BurstOptions, type PopupOptions } from '../../engine/index.js';
 import { createBeams, createForceField, createNebula, createShockwave, createWarp, gemShader, type Look } from './look.js';
+import { createForceView } from './forces.js';
 import { TUNING } from './tuning.js';
 
 /** Shards a perfectly aligned tap pays before upgrades, and what each pick and drone adds. */
@@ -216,7 +217,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.11';
+const VERSION = 'v0.12';
 const flow = app.flow({ title: 'Resonance', hint: 'Tap the glowing corner on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -527,6 +528,53 @@ const lever = new THREE.Vector3();
 const torque = new THREE.Vector3();
 const home = new THREE.Vector3();
 const jolt = new THREE.Vector3();
+const push = new THREE.Vector3();
+const forceView = createForceView(app.scene, crystal, glow);
+const forceSwitches = () => ({
+  arrows: tune.get('forceArrows'),
+  spinAxis: tune.get('spinAxis'),
+  dots: tune.get('tapDots'),
+  scale: tune.get('arrowScale'),
+});
+const TIER_COLORS = { perfect: 0xffe066, good: 0xffffff, dull: 0x6b7080 } as const;
+
+/** Feeds the force view and the tap numbers (Debug in Tuning) with what a tap did. */
+function showForces(
+  point: THREE.Vector3,
+  corner: Alignment,
+  tier: keyof typeof TIER_COLORS,
+  timing: number,
+  error: number,
+  rushed: boolean,
+): void {
+  const switches = forceSwitches();
+  if (switches.arrows || switches.dots) {
+    forceView.tap(
+      {
+        point,
+        push,
+        jolt,
+        corner: pointing(corner, new THREE.Vector3()).multiplyScalar(GEM),
+        cornerColor: corner.color,
+        tierColor: TIER_COLORS[tier],
+        spinDown: tune.get('spinDown'),
+      },
+      switches,
+    );
+  }
+  if (tune.get('tapReadout')) {
+    const ms = Math.round(timing * 1000);
+    const when = Math.abs(ms) <= 5 ? 'on beat' : ms < 0 ? `${-ms} ms early` : `${ms} ms late`;
+    // Why a tap was not Perfect: off the beat, too fast (over the mash limit), or too far out of line.
+    const label = tier === 'perfect' ? 'Perfect' : tier === 'dull' ? 'Dull' : rushed ? 'Good (too fast)' : 'Good';
+    const below = point.clone().addScaledVector(app.camera.up, -0.6);
+    app.popup(`${label} · ${when} · push ${push.length().toFixed(2)} · jolt ${jolt.length().toFixed(2)} · ${Math.round(THREE.MathUtils.radToDeg(error))}° off`, below, {
+      color: '#9fe3ff',
+      size: 12,
+      life: 1.6,
+    });
+  }
+}
 
 controls.onTap((tap) => {
   const hit = app.pick(tap, [crystal]);
@@ -537,7 +585,8 @@ controls.onTap((tap) => {
   const aligned = alignment();
   // Perfect is earned: a calm tap that lands on the beat, as heard.
   heat += 1;
-  const offBeat = Math.abs(app.beat.nearest(app.musicTime()).offset);
+  const timing = app.beat.nearest(app.musicTime()).offset;
+  const offBeat = Math.abs(timing);
   const onBeat = offBeat <= tune.get('beatWindow') && heat < tune.get('calmHeat');
   const tier = aligned < 0.5 ? 'dull' : onBeat ? 'perfect' : 'good';
   // A run of Perfects builds a bonus; an off-beat tap halves it, a dull one ends it.
@@ -567,9 +616,12 @@ controls.onTap((tap) => {
   }
   // An off-beat tap also forces a random shift, growing with the tapping rate, so
   // mashing shakes a lock loose. Perfect taps land clean; Overdrive holds the gem still.
+  push.copy(torque);
   if (overdrive <= 0 && tier !== 'perfect') {
-    torque.add(jolt.randomDirection().multiplyScalar(tune.get('jolt') * strength * (0.5 + heat) * 0.8));
-  }
+    jolt.randomDirection().multiplyScalar(tune.get('jolt') * strength * (0.5 + heat) * 0.8);
+  } else jolt.set(0, 0, 0);
+  torque.add(jolt);
+  showForces(hit.point, corner, tier, timing, pointing(corner, home).angleTo(corner.corner), offBeat <= tune.get('beatWindow') && !onBeat);
   // Perfect taps on a lock feed resonance.
   if (locked && overdrive <= 0 && tier === 'perfect') resonance = Math.min(1, resonance + tune.get('perfectFill'));
 
@@ -667,11 +719,13 @@ app.onUpdate((dt) => {
       wander.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(drift * 6 * dt);
       spin.add(wander);
     }
-    spin.multiplyScalar(Math.exp(-tune.get('spinDown') * dt));
+    // Gem motion speed (Debug) slows only the gem's turning, to watch a tap play out.
+    const gemDt = dt * tune.get('gemSpeed');
+    spin.multiplyScalar(Math.exp(-tune.get('spinDown') * gemDt));
     const speed = spin.length();
     if (speed > 1e-5) {
       axis.copy(spin).divideScalar(speed);
-      turn.setFromAxisAngle(axis, speed * dt);
+      turn.setFromAxisAngle(axis, speed * gemDt);
       crystal.quaternion.premultiply(turn).normalize();
     }
   }
@@ -680,7 +734,8 @@ app.onUpdate((dt) => {
   const aligned = alignment();
   if (!locked && aligned >= LOCK_AT && spin.length() < 0.8) lockIn();
   else if (locked && aligned < UNLOCK_AT) unlock();
-  if (locked) crystal.quaternion.slerp(identity, 1 - Math.exp(-(overdrive > 0 ? 6 : tune.get('magnet')) * dt));
+  if (locked) crystal.quaternion.slerp(identity, 1 - Math.exp(-(overdrive > 0 ? 6 : tune.get('magnet')) * dt * tune.get('gemSpeed')));
+  forceView.update(dt, spin, forceSwitches());
 
   // Resonance fills while locked and drains slowly when not; full sets off Overdrive.
   if (overdrive > 0) {
