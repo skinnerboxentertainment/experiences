@@ -190,7 +190,16 @@ export function mountOptionsPanel<S extends OptionSchema>(
   panel.append(heading);
 
   const syncs: (() => void)[] = [];
+  let group: string | undefined;
   for (const [key, spec] of Object.entries(options.schema)) {
+    if (spec.group && spec.group !== group) {
+      const groupHeading = document.createElement('strong');
+      groupHeading.textContent = spec.group;
+      groupHeading.style.cssText =
+        'display:block;margin:12px 0 2px;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#8fa0b2;';
+      panel.append(groupHeading);
+    }
+    group = spec.group;
     const row = document.createElement('label');
     row.style.cssText = ROW_STYLE;
     const name = document.createElement('span');

@@ -152,27 +152,52 @@ test('hints wait for play to start in a game with a start screen', async ({ page
   await expect(page.locator('.xp-hints')).toContainText('Left thumb: move');
 });
 
-test('a settings sheet opens from the options panel, not from a tab', async ({ page }) => {
+test('the Tuning panel opens from the options panel, groups its settings and keeps changes', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('./play/gem-clicker/');
   const start = page.locator('.xp-flow-button');
   await expect(start).toBeVisible({ timeout: 10_000 });
   await start.tap();
   await expect(page.locator('.xp-bar .xp-button', { hasText: 'Tuning' })).toHaveCount(0);
-  const sheet = page.locator('.xp-sheet', { hasText: 'Tuning' });
-  await expect(sheet).toBeHidden();
+  const tuning = page.getByRole('dialog', { name: 'Tuning' });
+  await expect(tuning).toBeHidden();
 
   await page.locator('.xp-gear').tap();
-  const link = page.getByRole('dialog', { name: 'Options' }).locator('div', { hasText: 'Tuning' }).getByRole('button', { name: 'Open' });
-  await expect(page.getByRole('dialog', { name: 'Options' }).locator('div', { hasText: 'Tuning' }).locator('svg.xp-icon')).toHaveCount(1);
-  await link.tap();
-  await expect(sheet).toBeVisible();
-  await expect(sheet.locator('.xp-sheet-title svg.xp-icon')).toHaveCount(1);
-  await expect(page.getByRole('dialog', { name: 'Options' })).toBeHidden();
+  const options = page.getByRole('dialog', { name: 'Options' });
+  const row = options.locator('div', { hasText: 'Tuning' });
+  await expect(row.locator('svg.xp-icon')).toHaveCount(1);
+  await row.getByRole('button', { name: 'Open' }).tap();
+  await expect(tuning).toBeVisible();
+  await expect(options).toBeHidden();
   await expect(page.locator('.xp-flow')).toBeHidden();
+  for (const group of ['Feel', 'Flow', 'Juice']) {
+    await expect(tuning.locator('strong', { hasText: new RegExp(`^${group}$`) })).toHaveCount(1);
+  }
 
-  await sheet.getByRole('button', { name: 'Close Tuning' }).tap();
-  await expect(sheet).toBeHidden();
+  const shake = tuning.getByRole('checkbox', { name: 'Screen shake' });
+  await expect(shake).toBeChecked();
+  await shake.uncheck();
+  await tuning.getByRole('button', { name: 'Close' }).tap();
+  await expect(tuning).toBeHidden();
+
+  // Changes are saved, and the address can override them.
+  const reopen = async (query: string) => {
+    await page.goto(`./play/gem-clicker/${query}`);
+    await expect(page.locator('.xp-flow-button')).toBeVisible({ timeout: 10_000 });
+    await page.locator('.xp-flow-button').tap();
+    await page.locator('.xp-gear').tap();
+    await options.locator('div', { hasText: 'Tuning' }).getByRole('button', { name: 'Open' }).tap();
+    await expect(tuning).toBeVisible();
+  };
+  const readout = (label: string) => tuning.locator('label', { hasText: label }).locator('output');
+  await reopen('');
+  await expect(shake).not.toBeChecked();
+  await reopen('?tune=shake=on,beatWindow=0.12');
+  await expect(shake).toBeChecked();
+  await expect(readout('Beat window')).toHaveText('0.12');
+  await reopen('?tune=hum=off');
+  await expect(readout('Beat window')).toHaveText('0.12');
+  await expect(tuning.getByRole('checkbox', { name: 'Tuning hum' })).not.toBeChecked();
   expect(errors).toEqual([]);
 });
 

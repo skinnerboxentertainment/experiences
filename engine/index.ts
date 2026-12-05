@@ -15,7 +15,8 @@ export {
 } from './audio.js';
 export { BeatClock } from './beat.js';
 export { CollisionWorld, Mover, type MoverConfig, type RayHit } from './collision.js';
-export { CONTROL_OPTIONS, type ControlOptions } from './control-options.js';
+export { CONTROL_OPTIONS, motionReduced, type ControlOptions } from './control-options.js';
+export { defineOptions, type Options, type OptionSchema } from '../kit/index.js';
 export {
   Controls,
   MAX_BUTTONS,

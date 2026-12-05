@@ -1,21 +1,25 @@
-export interface ToggleSpec {
-  readonly type: 'toggle';
+/** What every option has besides its type and default. */
+interface SpecBase {
   readonly label: string;
+  /** A heading the option is listed under; options with the same group should be adjacent. */
+  readonly group?: string;
+}
+
+export interface ToggleSpec extends SpecBase {
+  readonly type: 'toggle';
   readonly default: boolean;
 }
 
-export interface RangeSpec {
+export interface RangeSpec extends SpecBase {
   readonly type: 'range';
-  readonly label: string;
   readonly default: number;
   readonly min: number;
   readonly max: number;
   readonly step: number;
 }
 
-export interface ChoiceSpec<V extends string = string> {
+export interface ChoiceSpec<V extends string = string> extends SpecBase {
   readonly type: 'choice';
-  readonly label: string;
   readonly default: V;
   readonly choices: readonly { readonly value: V; readonly label: string }[];
 }
@@ -66,6 +70,42 @@ function sanitize(spec: OptionSpec, raw: unknown): OptionValue | undefined {
         ? raw
         : undefined;
   }
+}
+
+/**
+ * Reads overrides written as `key=value` pairs separated by commas, such as
+ * `shake=off,beatWindow=0.12,tapStyle=poke` (from a `?tune=` address). Toggles take
+ * on/off, true/false, yes/no or 1/0; ranges a number; choices their value. Keys the
+ * schema lacks and values of the wrong kind are left out. Pure: nothing is applied.
+ */
+export function parseOverrides(text: string, schema: OptionSchema): Record<string, OptionValue> {
+  const out: Record<string, OptionValue> = {};
+  for (const pair of text.split(',')) {
+    const [rawKey, ...rest] = pair.split('=');
+    const key = rawKey?.trim() ?? '';
+    const value = rest.join('=').trim();
+    const spec = Object.hasOwn(schema, key) ? schema[key] : undefined;
+    if (!spec || value === '') continue;
+    let parsed: OptionValue | undefined;
+    switch (spec.type) {
+      case 'toggle': {
+        const word = value.toLowerCase();
+        parsed = ['on', 'true', 'yes', '1'].includes(word) ? true : ['off', 'false', 'no', '0'].includes(word) ? false : undefined;
+        break;
+      }
+      case 'range': {
+        const number = Number(value);
+        parsed = Number.isFinite(number) ? number : undefined;
+        break;
+      }
+      case 'choice':
+        parsed = value;
+        break;
+    }
+    const clean = parsed === undefined ? undefined : sanitize(spec, parsed);
+    if (clean !== undefined) out[key] = clean;
+  }
+  return out;
 }
 
 /** `localStorage`, or null where it is missing or access is refused. */
@@ -132,6 +172,20 @@ export class Options<S extends OptionSchema> {
     this.current.set(key, clean);
     this.changed();
     return true;
+  }
+
+  /**
+   * Applies `parseOverrides(text)`, saving the result like any change; `reset` restores
+   * defaults instead. Returns the keys that were applied.
+   */
+  applyOverrides(text: string): string[] {
+    if (text.trim().toLowerCase() === 'reset') {
+      this.reset();
+      return Object.keys(this.schema);
+    }
+    const values = parseOverrides(text, this.schema);
+    for (const [key, value] of Object.entries(values)) this.assign(key, value);
+    return Object.keys(values);
   }
 
   /** Restores every option to its default. */
