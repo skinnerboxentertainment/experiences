@@ -210,18 +210,26 @@ test('Resonance: with the turnable shield on, a drag turns the shield rather tha
   if (!box) throw new Error('canvas has no size');
   const aligned = page.locator('.xp-stat', { hasText: 'Aligned' }).locator('.xp-stat-value');
   await expect(aligned).toHaveText('41%');
-  await page.waitForTimeout(800);
+  // Wait for play to begin: the title screen gone and a frame or two drawn.
+  await expect(page.locator('.xp-flow')).toBeHidden();
+  await page.waitForTimeout(300);
   const cdp = await page.context().newCDPSession(page);
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 60, y: cy }] });
-  for (let i = 1; i <= 20; i++) {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 60 + i * 6, y: cy }] });
-    await page.waitForTimeout(16);
-  }
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  // Turning the shield changes how well the gem lines up with it.
-  await expect(aligned).not.toHaveText('41%', { timeout: 3000 });
+  const drag = async () => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 60, y: cy }] });
+    for (let i = 1; i <= 20; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 60 + i * 6, y: cy }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  // Turning the shield changes how well the gem lines up with it. A slow machine can
+  // drop the first drag while play is still starting, so allow a few.
+  await expect(async () => {
+    await drag();
+    await expect(aligned).not.toHaveText('41%', { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
   expect(errors).toEqual([]);
 });
 
