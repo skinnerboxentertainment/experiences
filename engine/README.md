@@ -187,6 +187,10 @@ popups are page text, so any characters work.
 const coins = app.hud.stat('Coins');           // readout at the top; numbers are shortened (1.23K)
 coins.set(1234);
 app.hud.toast('Level up');                     // brief message
+const power = app.hud.meter('Power');          // a bar at the top that fills and drains
+power.set(0.4);                                // shows 40%; or power.set(0.4, 'x3 6s')
+app.hud.banner('LEVEL UP', { color: '#ffe066' }); // big words across the screen for big moments
+app.tip('first-jump', 'Tap twice to double-jump'); // a teaching card, shown once ever
 const fire = app.hud.action('Fire', shoot);    // button in the bottom bar
 const shop = app.hud.sheet('Upgrades');        // tab that opens a scrolling list
 const item = shop.item({ title: 'Drill', detail: '+1 per tap', action: '10', onPress: buy });
@@ -196,6 +200,11 @@ const extras = app.settingsSheet('Extras');    // no tab: a row in the gear's op
 
 HUD elements are part of the page, so a press on them never reaches the 3D world.
 `formatNumber` is exported for prices and other text.
+
+Tips queue so only one shows at a time, and wait while play is paused or the control hints
+are up. Ask for one at the moment its lesson applies; the engine remembers which the
+player has seen. Use toasts for passing news, banners for big moments, popups (in the
+world) for the result of an action, and tips to teach.
 
 ## Saving
 
@@ -260,6 +269,8 @@ if (tune.get('shake')) app.shake.add(0.2);
 - `?tune=key=value,key=value` in the address sets settings (toggles take `on`/`off`;
   values out of range are clamped), and `?tune=reset` resets them, so a build can be
   shared with a setting already changed.
+- The Tuning row is hidden from players: it appears in the gear's options once `?tune`
+  (bare, or with settings) has been in the address, and stays until `?tune=off`.
 - `app.reducedMotion` is true when the player, or their device, asks for less motion.
   Screen shake already stops then; also calm camera moves and fast backgrounds.
 - `app.settingsSheet(title)` is still there for a list of buttons rather than settings.

@@ -39,6 +39,27 @@ export interface HudStat {
   set(value: number | string): void;
 }
 
+export interface HudMeter {
+  /** Fills the bar to `fraction` (0 to 1) and shows `text` beside the label. */
+  set(fraction: number, text?: string): void;
+  /** Colours the bar's fill: any CSS colour. */
+  setColor(color: string): void;
+}
+
+/** How far a meter's bar fills for a value: clamped to 0 to 1, and empty for nonsense. */
+export function meterFill(value: number): number {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+}
+
+export interface BannerOptions {
+  /** CSS colour. Default white. */
+  readonly color?: string;
+  /** Font size in CSS pixels. Default 34. */
+  readonly size?: number;
+  /** Milliseconds on screen. Default 1400. */
+  readonly milliseconds?: number;
+}
+
 export interface HudAction {
   setLabel(label: string): void;
   setEnabled(enabled: boolean): void;
@@ -83,13 +104,17 @@ export class Hud {
   private readonly topActions = el('div', 'xp-top-actions');
   private readonly toasts = el('div', 'xp-toasts');
   private readonly bar = el('div', 'xp-bar');
+  private readonly banners = el('div', 'xp-banners');
+  private readonly tipCard = el('div', 'xp-tip');
   private readonly closers: (() => void)[] = [];
 
   constructor(parent: HTMLElement) {
     this.root = el('div', 'xp-hud');
     const top = el('div', 'xp-top');
     top.append(this.stats, this.topActions);
-    this.root.append(top, this.toasts, this.bar);
+    this.tipCard.hidden = true;
+    this.tipCard.setAttribute('role', 'status');
+    this.root.append(top, this.toasts, this.banners, this.tipCard, this.bar);
     parent.append(this.root);
   }
 
@@ -104,6 +129,55 @@ export class Hud {
         setText(value, typeof next === 'number' ? formatNumber(next) : next);
       },
     };
+  }
+
+  /** Adds a labelled bar to the top of the screen, for a level that fills and drains. */
+  meter(label: string): HudMeter {
+    const value = el('strong', 'xp-stat-value', '0%');
+    const fill = el('span', 'xp-meter-fill');
+    const track = el('span', 'xp-meter');
+    track.append(fill);
+    const meter = el('div', 'xp-stat xp-stat-meter');
+    meter.append(el('span', 'xp-stat-label', label), value, track);
+    this.stats.append(meter);
+    let shown = -1;
+    return {
+      set(fraction, text) {
+        const next = meterFill(fraction);
+        // Rounded to a thousandth so a steady level does not restyle every frame.
+        const rounded = Math.round(next * 1000) / 1000;
+        if (rounded !== shown) {
+          shown = rounded;
+          fill.style.transform = `scaleX(${rounded})`;
+        }
+        setText(value, text ?? `${Math.floor(next * 100)}%`);
+      },
+      setColor(color) {
+        if (fill.style.background !== color) fill.style.background = color;
+      },
+    };
+  }
+
+  /**
+   * Announces a big moment in large words across the middle of the screen, above the
+   * scene, where they read clearly whatever is behind. A new banner replaces the last.
+   */
+  banner(text: string, options: BannerOptions = {}): void {
+    const banner = el('div', 'xp-banner', text);
+    banner.style.color = options.color ?? '#ffffff';
+    banner.style.fontSize = `${options.size ?? 34}px`;
+    const milliseconds = options.milliseconds ?? 1400;
+    banner.style.animationDuration = `${milliseconds}ms`;
+    this.banners.replaceChildren(banner);
+    setTimeout(() => {
+      banner.remove();
+    }, milliseconds);
+  }
+
+  /** Shows a teaching tip card low on the screen, or hides it with null. See `Experience.tip`. */
+  setTip(text: string | null): void {
+    this.tipCard.hidden = text === null;
+    if (text !== null) setText(this.tipCard, text);
   }
 
   /**

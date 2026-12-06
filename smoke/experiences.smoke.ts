@@ -154,7 +154,15 @@ test('hints wait for play to start in a game with a start screen', async ({ page
 
 test('the Tuning panel opens from the options panel, groups its settings and keeps changes', async ({ page }) => {
   const errors = watchErrors(page);
+  const options = page.getByRole('dialog', { name: 'Options' });
+  // Hidden from players until ?tune has been in the address.
   await page.goto('./play/gem-clicker/');
+  await expect(page.locator('.xp-flow-button')).toBeVisible({ timeout: 10_000 });
+  await page.locator('.xp-gear').tap();
+  await expect(options).toBeVisible();
+  await expect(options.locator('div', { hasText: 'Tuning' })).toHaveCount(0);
+
+  await page.goto('./play/gem-clicker/?tune');
   const start = page.locator('.xp-flow-button');
   await expect(start).toBeVisible({ timeout: 10_000 });
   await start.tap();
@@ -163,7 +171,6 @@ test('the Tuning panel opens from the options panel, groups its settings and kee
   await expect(tuning).toBeHidden();
 
   await page.locator('.xp-gear').tap();
-  const options = page.getByRole('dialog', { name: 'Options' });
   const row = options.locator('div', { hasText: 'Tuning' });
   await expect(row.locator('svg.xp-icon')).toHaveCount(1);
   await row.getByRole('button', { name: 'Open' }).tap();
@@ -276,5 +283,16 @@ test('retro pad: D-pad slides between directions, buttons press while held, layo
   await expect(page).toHaveURL(/buttons=2/);
   await expect(page.getByRole('button', { name: '2 BTN' })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('button', { name: '4-WAY' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Resonance: the Resonance meter shows at the top from the title screen on', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('./play/gem-clicker/');
+  await expect(page.locator('.xp-flow-button')).toBeVisible({ timeout: 10_000 });
+  const meter = page.locator('.xp-stat-meter');
+  await expect(meter).toContainText('Resonance');
+  await expect(meter.locator('.xp-stat-value')).toHaveText('0%');
+  await expect(meter.locator('.xp-meter-fill')).toHaveCount(1);
   expect(errors).toEqual([]);
 });

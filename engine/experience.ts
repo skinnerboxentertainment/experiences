@@ -39,6 +39,7 @@ import {
 import { createSave, type Save, type SaveData } from './save.js';
 import { Shake } from './shake.js';
 import { injectStyles } from './styles.js';
+import { TipQueue, tuningUnlocked } from './tips.js';
 import { Tweens } from './tween.js';
 import type { ZzfxParams } from './zzfx.js';
 
@@ -114,6 +115,7 @@ export class Experience {
   private flowChangedAt = 0;
   private readonly hints: HintsView;
   private hintsState: 'pending' | 'showing' | 'done' = 'pending';
+  private readonly tips: TipQueue;
   private hintSeconds = 0;
   private hintActed = false;
   private readySent = false;
@@ -188,6 +190,12 @@ export class Experience {
     });
 
     this.hints = new HintsView(this.stage);
+    this.tips = new TipQueue({
+      has: (key) => readFlag(`${config.storageKey}.tip.${key}`),
+      add: (key) => {
+        writeFlag(`${config.storageKey}.tip.${key}`);
+      },
+    });
     if (readFlag(`${config.storageKey}.hints`)) this.hintsState = 'done';
 
     const debug = new URLSearchParams(location.search).has('debug') || location.hash === '#debug';
@@ -375,6 +383,12 @@ export class Experience {
     const overrides = new URLSearchParams(location.search).get('tune');
     if (overrides) tuning.applyOverrides(overrides);
     const panel = mountOptionsPanel(this.stage, tuning, title);
+    // Players never need Tuning: its row appears once `?tune` has been in the address.
+    const unlockKey = `${this.storageKey}.tuning.unlocked`;
+    const unlock = tuningUnlocked(location.search, readFlag(unlockKey));
+    if (unlock.remember) writeFlag(unlockKey);
+    else clearFlag(unlockKey);
+    if (!unlock.show) return tuning;
     this.optionsPanel.addLink(
       title,
       () => {
@@ -385,6 +399,21 @@ export class Experience {
       tuningForkIcon(),
     );
     return tuning;
+  }
+
+  /**
+   * Teaches one thing, once: a tip card shows low on the screen for a few seconds, the
+   * first time each `key` is asked for. Ask at the moment the lesson applies; tips asked
+   * for together queue up, and wait while play is paused or control hints are showing.
+   * Returns false if the player has had this tip before.
+   */
+  tip(key: string, text: string): boolean {
+    return this.tips.show(key, text);
+  }
+
+  /** Takes down a tip early, as when the player has just done what it asked. */
+  dismissTip(key?: string): void {
+    this.tips.dismiss(key);
   }
 
   dispose(): void {
@@ -430,6 +459,10 @@ export class Experience {
     }
 
     this.updateHints(dt, view, !flow || flow.playing);
+    // Tips wait for play, and for the control hints to finish, so one card shows at a time.
+    this.hud.setTip(
+      this.tips.update(dt, (flow !== null && !flow.playing) || this.optionsPanel.isOpen || this.hintsState === 'showing'),
+    );
 
     if (!flow || flow.playing) {
       this.tweens.update(dt);
@@ -548,6 +581,14 @@ function readFlag(key: string): boolean {
     return safeLocalStorage()?.getItem(key) === '1';
   } catch {
     return false;
+  }
+}
+
+function clearFlag(key: string): void {
+  try {
+    safeLocalStorage()?.setItem(key, '0');
+  } catch {
+    // Storage refused: nothing was remembered either.
   }
 }
 

@@ -41,7 +41,10 @@ export { controlHints, keyLabel, type HintDevice } from './hints.js';
 export {
   Hud,
   formatNumber,
+  meterFill,
+  type BannerOptions,
   type HudAction,
+  type HudMeter,
   type HudSheet,
   type HudSheetItem,
   type HudStat,

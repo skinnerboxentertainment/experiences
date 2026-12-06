@@ -304,7 +304,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.17';
+const VERSION = 'v0.18';
 const flow = app.flow({ title: 'Resonance', hint: 'Turn the gem until every corner meets its colour. Tap on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -402,9 +402,12 @@ const juice = {
 /** How far a camera punch currently pulls in, and how much of it the rig carries. */
 const punch = { depth: 0, applied: 0 };
 
-/** Over the gem, toward the top of the screen: where big words read clear of its glow. */
-function overGem(): THREE.Vector3 {
-  return crystal.position.clone().addScaledVector(app.camera.up, GEM + 1.1);
+/**
+ * Big moments are announced in a banner across the screen, above the scene, where they
+ * read clearly whatever the gem is doing. Sized from the moment's importance.
+ */
+function announce(text: string, color: string, size: number): void {
+  app.hud.banner(text, { color, size: size + 4, milliseconds: size >= 30 ? 1600 : 1200 });
 }
 
 /** Seconds on the audio clock at which a moment on the music clock will be heard. */
@@ -427,10 +430,10 @@ function thud(note: number, volume: number): void {
 
 const shards = app.hud.stat('Shards');
 const alignmentStat = app.hud.stat('Aligned');
-const resonanceStat = app.hud.stat('Resonance');
+const resonanceMeter = app.hud.meter('Resonance');
 // Until play starts the frame loop sets nothing, so show the units from the outset.
 alignmentStat.set('0%');
-resonanceStat.set('0%');
+resonanceMeter.set(0);
 
 const shop = app.hud.sheet('Upgrades');
 const items = UPGRADES.map((upgrade) =>
@@ -484,7 +487,7 @@ const realign = shop.item({
     pending.set(0, 0, 0);
     app.sound('success');
     ringOut(crystal.position, 0xffffff, 5);
-    juice.popup('Realigned', overGem(), { color: '#ffffff', size: 24 });
+    announce('Realigned', '#ffffff', 24);
   },
 });
 /** Until when (in game seconds) a second tap on Start over confirms it. */
@@ -523,7 +526,7 @@ const startOver = shop.item({
     snap = 1;
     shieldMovedSinceTap = false;
     chime([12, 7, 3, 0], 0.07, 0.7);
-    juice.popup('Fresh start', overGem(), { color: '#ffffff', size: 26 });
+    announce('Fresh start', '#ffffff', 26);
     shop.close();
   },
 });
@@ -617,7 +620,7 @@ function lockIn(): void {
     chime([0, 2, 4, 5, 7].map((step) => scaleUp(0, step + encore)), 0.045, 0.9);
     burstSockets(20, 4);
     ringOut(crystal.position, 0xffe066, 8);
-    juice.popup(`ENCORE x${3 + encore}`, overGem(), { color: '#ffe066', size: 34 });
+    announce(`ENCORE x${3 + encore}`, '#ffe066', 34);
     juice.shake(0.6 + 0.1 * encore);
     juice.vibrate([20, 30, 20, 30, 40]);
     save.save();
@@ -628,10 +631,10 @@ function lockIn(): void {
   app.sound('success', { when: heardAt(nextBeatTime()) });
   burstSockets(14, 2.5);
   ringOut(crystal.position, 0xffffff, 7);
-  juice.popup('LOCKED x2', overGem(), { color: '#ffffff', size: 30 });
+  announce('LOCKED x2', '#ffffff', 30);
   juice.shake(0.55);
   juice.vibrate([15, 40, 25]);
-  if (save.data.locks === 1) app.hud.toast('Locked! Hold it to build resonance. It drifts from now on');
+  app.tip('lock', 'Locked! Tap on the pulse to charge Resonance. It drifts from now on');
   save.save();
 }
 
@@ -640,7 +643,8 @@ function unlock(): void {
   // The music sags: a low, flat, damped strike, a buzz, and the hum starts to beat again.
   thud(-12, 0.6);
   app.sound('error', { volume: 0.5 });
-  juice.popup('Lock lost', overGem(), { color: '#ff8a80', size: 24 });
+  announce('Lock lost', '#ff8a80', 24);
+  app.tip('lost', 'Off-beat and hurried taps shake a lock loose. Keep to the pulse');
   juice.shake(0.25);
   juice.vibrate([40, 30, 40]);
 }
@@ -654,7 +658,8 @@ function startOverdrive(): void {
   burstSockets(30, 5);
   juice.burst(crystal.position, { color: 0xffffff, count: 60, speed: 8, life: 0.8 });
   ringOut(crystal.position, 0xffe066, 10);
-  juice.popup(`OVERDRIVE x${3 + encore}`, overGem(), { color: '#ffe066', size: 38 });
+  announce(`OVERDRIVE x${3 + encore}`, '#ffe066', 38);
+  app.tip('overdrive', `Overdrive! Every tap pays x${3 + encore} while the meter drains`);
   juice.shake(0.8);
   juice.vibrate([30, 40, 30, 40, 60]);
 }
@@ -670,7 +675,8 @@ function endOverdrive(): void {
   spin.add(jolt.randomDirection().multiplyScalar(tune.get('fling')));
   encoreUntil = time + tune.get('encoreWindow');
   ringOut(crystal.position, 0xffffff, 6);
-  juice.popup('Catch it!', overGem(), { color: '#ffffff', size: 28 });
+  announce('Catch it!', '#ffffff', 28);
+  app.tip('catch', 'Catch it! Lock the gem again before the meter empties for an Encore');
   juice.shake(0.4);
 }
 
@@ -678,7 +684,7 @@ function endOverdrive(): void {
 function missEncore(): void {
   encoreUntil = 0;
   // Say what was lost: a chain of Encores, or just the chance at one.
-  juice.popup(encore > 0 ? `Chain broken x${3 + encore}` : 'Missed it', overGem(), { color: '#ff8a80', size: 24 });
+  announce(encore > 0 ? `Chain broken x${3 + encore}` : 'Missed it', '#ff8a80', 24);
   encore = 0;
   thud(-12, 0.5);
   app.sound('error', { volume: 0.5 });
@@ -861,7 +867,7 @@ controls.onTap((tap) => {
   streak = tier === 'perfect' ? streak + 1 : tier === 'good' ? Math.floor(streak / 2) : 0;
   if (lostStreak >= 5 && streak < lostStreak) {
     // A broken run is said out loud, so the player learns what ended it.
-    juice.popup(tier === 'dull' ? 'Streak lost' : `Streak ${lostStreak} → ${streak}`, overGem(), { color: '#ff8a80', size: 18 });
+    announce(tier === 'dull' ? 'Streak lost' : `Streak ${lostStreak} → ${streak}`, '#ff8a80', 18);
   }
 
   // Pay out at the alignment the gem had when it was tapped, then turn it.
@@ -916,6 +922,12 @@ controls.onTap((tap) => {
   kicks[index] = 1;
   const color = `#${corner.color.toString(16).padStart(6, '0')}`;
 
+  if (tier === 'dull') app.tip('dull', 'Grey means far out of line: tap the corner whose beam pulses brightest');
+  if (tier === 'good' && ++offBeatTaps >= 3) {
+    app.tip('beat', 'Tap in time with the pulse for a Perfect: it turns the gem cleanly and pays double');
+  }
+  if (tier === 'perfect') app.dismissTip('beat');
+
   if (tier === 'dull') {
     // Barely registers: a quiet, dull strike, grey text, a small wobble.
     app.bell(freq, DULL, { volume: 0.45 });
@@ -931,7 +943,7 @@ controls.onTap((tap) => {
   if (overdrive > 0) chime([scaleUp(climbed, 3), scaleUp(climbed, 5)], 0.045, 0.5);
   if (tier === 'perfect' && streak % 5 === 0) {
     if (tune.get('shimmer')) app.sound(SPARKLE, { pitch: semitones(step) });
-    juice.popup(`Streak ${streak} +${2 * Math.min(streak, 25)}%`, overGem(), { color: '#ffffff', size: 20 });
+    announce(`Streak ${streak} +${2 * Math.min(streak, 25)}%`, '#ffffff', 20);
   }
   if (tune.get('flash')) {
     app.tweens.cancel(material);
@@ -966,6 +978,26 @@ controls.onTap((tap) => {
   if (freeze > 0) pending.add(torque);
   else spin.add(torque);
 });
+
+/** Off-beat taps so far, to know when to teach the beat. */
+let offBeatTaps = 0;
+/** True once the player has turned the camera themselves. */
+let playerTurned = false;
+const viewNow = new THREE.Vector3();
+const viewHome = new THREE.Vector3();
+
+/** Tips that wait on the state of play rather than one moment (each shows once ever). */
+function teach(): void {
+  // Turned far from the start view: say how to get back.
+  viewNow.setFromSphericalCoords(1, Math.PI / 2 - rig.pitch, rig.yaw);
+  viewHome.setFromSphericalCoords(1, Math.PI / 2 - HOME_PITCH, HOME_YAW);
+  // Only once the player has turned it: Overdrive's slow orbit does not count.
+  if (controls.look.x !== 0 || controls.look.y !== 0) playerTurned = true;
+  if (playerTurned && viewNow.angleTo(viewHome) > 1.4) app.tip('recentre', 'Lost your view? Double-tap empty space to recentre');
+  const cheapest = Math.min(...UPGRADES.map((upgrade) => cost(upgrade, save.data[upgrade.field])));
+  if (save.data.shards >= cheapest) app.tip('upgrade', 'You can afford an upgrade: open Upgrades below');
+  if (save.data.locks === 0 && time > 90) app.tip('realign', 'Stuck? Realign, in Upgrades, snaps the gem straight now and then');
+}
 
 /** Moves `current` toward `target`, faster on the way up than on the way down. */
 function approach(current: number, target: number, up: number, down: number, dt: number): number {
@@ -1158,13 +1190,18 @@ app.onUpdate((dt) => {
 
   shards.set(Math.floor(save.data.shards));
   alignmentStat.set(locked ? 'LOCKED' : `${Math.round(aligned * 100)}%`);
-  resonanceStat.set(
-    overdrive > 0
-      ? `x${multiplier()} ${Math.ceil(overdrive)}s`
-      : encoreUntil > 0
-        ? `Catch ${Math.ceil(encoreUntil - time)}s`
-        : `${Math.floor(resonance * 100)}%`,
-  );
+  // The meter: Resonance charging, Overdrive draining in gold, or the catch window running out.
+  if (overdrive > 0) {
+    resonanceMeter.set(overdrive / tune.get('overdrive'), `x${multiplier()} ${Math.ceil(overdrive)}s`);
+    resonanceMeter.setColor('#ffd24d');
+  } else if (encoreUntil > 0) {
+    resonanceMeter.set((encoreUntil - time) / tune.get('encoreWindow'), `Catch ${Math.ceil(encoreUntil - time)}s`);
+    resonanceMeter.setColor('#ff8a80');
+  } else {
+    resonanceMeter.set(resonance);
+    resonanceMeter.setColor(locked ? '#c9a6ff' : '#7f6aa8');
+  }
+  teach();
   realign.update({ action: time < realignAt ? `${Math.ceil(realignAt - time)}s` : 'Reset' });
   UPGRADES.forEach((upgrade, index) => {
     const owned = save.data[upgrade.field];
