@@ -15,6 +15,7 @@ export {
 } from './audio.js';
 export { BeatClock } from './beat.js';
 export { CollisionWorld, Mover, type MoverConfig, type RayHit } from './collision.js';
+export { Detents, arcballDrag, arcballPoint, rotationAngle, viewToWorld, type ArcballArea } from './arcball.js';
 export { CONTROL_OPTIONS, motionReduced, type ControlOptions } from './control-options.js';
 export { defineOptions, type Options, type OptionSchema } from '../kit/index.js';
 export {

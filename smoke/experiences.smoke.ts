@@ -201,6 +201,38 @@ test('the Tuning panel opens from the options panel, groups its settings and kee
   expect(errors).toEqual([]);
 });
 
+test('Resonance: with the turnable shield on, a drag turns the shield rather than the camera', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('./play/gem-clicker/?tune=shield=on,drift=0');
+  await expect(page.locator('.xp-flow-button')).toBeVisible({ timeout: 10_000 });
+  await page.locator('.xp-flow-button').tap();
+  const box = await page.locator('canvas.xp-canvas').boundingBox();
+  if (!box) throw new Error('canvas has no size');
+  const aligned = page.locator('.xp-stat', { hasText: 'Aligned' }).locator('.xp-stat-value');
+  await expect(aligned).toHaveText('41%');
+  // Wait for play to begin: the title screen gone and a frame or two drawn.
+  await expect(page.locator('.xp-flow')).toBeHidden();
+  await page.waitForTimeout(300);
+  const cdp = await page.context().newCDPSession(page);
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  const drag = async () => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 60, y: cy }] });
+    for (let i = 1; i <= 20; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 60 + i * 6, y: cy }] });
+      await page.waitForTimeout(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  // Turning the shield changes how well the gem lines up with it. A slow machine can
+  // drop the first drag while play is still starting, so allow a few.
+  await expect(async () => {
+    await drag();
+    await expect(aligned).not.toHaveText('41%', { timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  expect(errors).toEqual([]);
+});
+
 test('retro pad: D-pad slides between directions, buttons press while held, layouts switch', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('./play/retro-pad/?smoke');

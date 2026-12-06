@@ -1,5 +1,14 @@
 import * as THREE from 'three';
-import { createExperience, ease, formatNumber, type BurstOptions, type PopupOptions } from '../../engine/index.js';
+import {
+  Detents,
+  arcballDrag,
+  createExperience,
+  ease,
+  formatNumber,
+  viewToWorld,
+  type BurstOptions,
+  type PopupOptions,
+} from '../../engine/index.js';
 import { createBeams, createForceField, createNebula, createShockwave, createWarp, gemShader, type Look } from './look.js';
 import { createForceView } from './forces.js';
 import { TUNING } from './tuning.js';
@@ -140,34 +149,79 @@ app.scene.add(gemHalo);
 // The gem is aligned when every corner points at the socket of its own colour. Its edges
 // are glowing beams that carry pulses of energy once the gem locks, and its faces are a
 // faint force field that ripples where the player taps.
+//
+// The cage, its sockets and field all ride on `shield`, which stays put unless the
+// experimental turnable shield is on: then a drag turns it, carrying the sockets toward
+// the gem. Alignment is always the gem measured against the shield.
 const CAGE = 2.1;
+const shield = new THREE.Group();
+app.scene.add(shield);
 const edgeEnds = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(CAGE)).getAttribute('position');
-const cageBeams = createBeams(Array.from({ length: edgeEnds.count / 2 }, () => 0x8090b0), 0.05, look);
-for (let i = 0; i < edgeEnds.count / 2; i++) {
-  cageBeams.setEnds(
-    i,
-    new THREE.Vector3().fromBufferAttribute(edgeEnds, i * 2),
-    new THREE.Vector3().fromBufferAttribute(edgeEnds, i * 2 + 1),
-  );
+const cageEdges = Array.from({ length: edgeEnds.count / 2 }, (_, i) => [
+  new THREE.Vector3().fromBufferAttribute(edgeEnds, i * 2),
+  new THREE.Vector3().fromBufferAttribute(edgeEnds, i * 2 + 1),
+] as const);
+const cageBeams = createBeams(cageEdges.map(() => 0x8090b0), 0.05, look);
+const edgeFrom = new THREE.Vector3();
+const edgeTo = new THREE.Vector3();
+/** Beams are drawn in world space, so the cage's are re-aimed as the shield turns. */
+function placeCage(): void {
+  cageEdges.forEach(([from, to], i) => {
+    cageBeams.setEnds(i, edgeFrom.copy(from).applyQuaternion(shield.quaternion), edgeTo.copy(to).applyQuaternion(shield.quaternion));
+  });
 }
+placeCage();
 app.scene.add(cageBeams.mesh);
 const field = createForceField(CAGE, look);
-app.scene.add(field.mesh);
+shield.add(field.mesh);
 const sockets = ALIGNMENTS.map((alignment) => {
   const socket = new THREE.Mesh(
     new THREE.SphereGeometry(0.16, 16, 12),
     new THREE.MeshBasicMaterial({ color: alignment.color }),
   );
   socket.position.copy(alignment.corner).multiplyScalar(CAGE);
-  app.scene.add(socket);
+  shield.add(socket);
   return socket;
 });
 const socketHalos = ALIGNMENTS.map((alignment, index) => {
   const sprite = halo(alignment.color);
   sprite.position.copy(sockets[index]?.position ?? alignment.corner);
-  app.scene.add(sprite);
+  shield.add(sprite);
   return sprite;
 });
+/**
+ * The shield's segments: the cage's eight faces as separate panels with gaps between,
+ * shown only while the turnable shield is on, glowing while it is being turned.
+ */
+const shieldPanels = (() => {
+  const faces = new THREE.OctahedronGeometry(CAGE * 1.04).toNonIndexed().getAttribute('position');
+  const positions: number[] = [];
+  const corner = new THREE.Vector3();
+  const centre = new THREE.Vector3();
+  for (let face = 0; face < faces.count; face += 3) {
+    centre.set(0, 0, 0);
+    for (let k = 0; k < 3; k++) centre.add(corner.fromBufferAttribute(faces, face + k));
+    centre.divideScalar(3);
+    for (let k = 0; k < 3; k++) {
+      corner.fromBufferAttribute(faces, face + k).lerp(centre, 0.12);
+      positions.push(corner.x, corner.y, corner.z);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const material = new THREE.MeshBasicMaterial({
+    color: 0x7f9cff,
+    transparent: true,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const panels = new THREE.Mesh(geometry, material);
+  panels.visible = false;
+  shield.add(panels);
+  return { mesh: panels, material };
+})();
 /** A beam from each gem corner to its socket: bright while wrong, fading as it lines up. */
 const tethers = createBeams(
   ALIGNMENTS.map((alignment) => alignment.color),
@@ -217,7 +271,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.12';
+const VERSION = 'v0.13';
 const flow = app.flow({ title: 'Resonance', hint: 'Tap the glowing corner on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -355,7 +409,7 @@ const realign = shop.item({
       return;
     }
     realignAt = time + tune.get('realignCooldown');
-    crystal.quaternion.identity();
+    crystal.quaternion.copy(shield.quaternion);
     spin.set(0, 0, 0);
     pending.set(0, 0, 0);
     app.sound('success');
@@ -381,6 +435,9 @@ const startOver = shop.item({
     Object.assign(save.data, { shards: 0, picks: 0, drones: 0, locks: 0, overdrives: 0 });
     save.save();
     crystal.quaternion.copy(startPose());
+    shield.quaternion.identity();
+    shieldTarget.identity();
+    placeCage();
     spin.set(0, 0, 0);
     pending.set(0, 0, 0);
     locked = false;
@@ -423,8 +480,9 @@ let quarter = 0;
 let intensity = 0;
 
 /** 1 when every corner points at its own socket, 0 when the gem is turned half a revolution. */
+/** How well the gem lines up with the shield: 1 exactly, 0 turned half a turn away. */
 function alignment(): number {
-  const angle = 2 * Math.acos(Math.min(1, Math.abs(crystal.quaternion.w)));
+  const angle = 2 * Math.acos(Math.min(1, Math.abs(crystal.quaternion.dot(shield.quaternion))));
   return 1 - angle / Math.PI;
 }
 
@@ -441,10 +499,15 @@ function pointing(entry: Alignment, out: THREE.Vector3): THREE.Vector3 {
   return out.copy(entry.corner).applyQuaternion(crystal.quaternion);
 }
 
+/** Where a corner's socket currently is, as a direction in world space. */
+function socketDirection(entry: Alignment, out: THREE.Vector3): THREE.Vector3 {
+  return out.copy(entry.corner).applyQuaternion(shield.quaternion);
+}
+
 function burstSockets(count: number, speed: number): void {
   ALIGNMENTS.forEach((entry, index) => {
     const socket = sockets[index];
-    if (socket) juice.burst(socket.position, { color: entry.color, count, speed, life: 0.6 });
+    if (socket) juice.burst(socket.getWorldPosition(new THREE.Vector3()), { color: entry.color, count, speed, life: 0.6 });
     kicks[index] = 1;
   });
 }
@@ -529,6 +592,8 @@ const torque = new THREE.Vector3();
 const home = new THREE.Vector3();
 const jolt = new THREE.Vector3();
 const push = new THREE.Vector3();
+const target = new THREE.Vector3();
+const socketAt = new THREE.Vector3();
 const forceView = createForceView(app.scene, crystal, glow);
 const forceSwitches = () => ({
   arrows: tune.get('forceArrows'),
@@ -537,6 +602,68 @@ const forceSwitches = () => ({
   scale: tune.get('arrowScale'),
 });
 const TIER_COLORS = { perfect: 0xffe066, good: 0xffffff, dull: 0x6b7080 } as const;
+
+/**
+ * The turnable shield (Experimental in Tuning). A one-finger drag turns it like a ball
+ * under the finger: through the middle it tilts, around the edge it rolls. It is heavy:
+ * the drag winds up a dial that moves it in fixed clicks, and it swings after each
+ * click at a pace set by its heaviness. It holds still during Overdrive.
+ */
+const shieldTarget = new THREE.Quaternion();
+const shieldDetents = new Detents(0);
+const viewTurn = new THREE.Quaternion();
+const worldTurn = new THREE.Quaternion();
+const shieldCentre = new THREE.Vector3();
+const shieldEdge = new THREE.Vector3();
+let shieldMovedSinceTap = false;
+let lastShieldDrag = -Infinity;
+/** How brightly the shield's segments glow, rising as it is turned. */
+let shieldGlow = 0;
+
+/** The shield's outline on screen, in CSS pixels: where an arcball drag is measured. */
+function shieldArea(): { x: number; y: number; radius: number } {
+  const canvas = app.renderer.domElement.getBoundingClientRect();
+  shieldCentre.copy(shield.position).project(app.camera);
+  shieldEdge.setFromMatrixColumn(app.camera.matrixWorld, 0).multiplyScalar(CAGE).add(shield.position).project(app.camera);
+  const x = canvas.left + ((shieldCentre.x + 1) / 2) * canvas.width;
+  const y = canvas.top + ((1 - shieldCentre.y) / 2) * canvas.height;
+  const radius = (Math.abs(shieldEdge.x - shieldCentre.x) / 2) * canvas.width;
+  return { x, y, radius };
+}
+
+controls.onDrag((drag) => {
+  if (!tune.get('shield') || !flow.playing || overdrive > 0) return;
+  // A pause between drags is a new grip: forget any part-click left from the last one.
+  if (time - lastShieldDrag > 0.25) shieldDetents.release();
+  lastShieldDrag = time;
+  shieldDetents.step = THREE.MathUtils.degToRad(tune.get('shieldDetent'));
+  arcballDrag(drag.x - drag.dx, drag.y - drag.dy, drag.x, drag.y, shieldArea(), viewTurn);
+  const clicks = shieldDetents.add(viewToWorld(viewTurn, app.camera.quaternion, worldTurn));
+  for (const click of clicks) shieldTarget.premultiply(click).normalize();
+  shieldGlow = 1;
+  if (clicks.length > 0) {
+    shieldMovedSinceTap = true;
+    // Smooth turning (no click size) is silent; each detent ticks.
+    if (shieldDetents.step > 0) {
+      app.sound('click', { pitch: 0.8 + alignment() * 0.6, volume: 0.6 });
+      juice.vibrate(6);
+    }
+  }
+});
+
+function updateShield(dt: number): void {
+  const on = tune.get('shield');
+  // Switched off, the shield swings home and the sockets return to where they started.
+  if (!on) shieldTarget.identity();
+  const pace = THREE.MathUtils.lerp(30, 3, tune.get('shieldWeight'));
+  if (shield.quaternion.angleTo(shieldTarget) > 1e-4) {
+    shield.quaternion.slerp(shieldTarget, 1 - Math.exp(-pace * dt));
+    placeCage();
+  }
+  shieldGlow = Math.max(0, shieldGlow - dt * 1.5);
+  shieldPanels.mesh.visible = on;
+  shieldPanels.material.opacity = 0.05 + 0.12 * shieldGlow;
+}
 
 /** Feeds the force view and the tap numbers (Debug in Tuning) with what a tap did. */
 function showForces(
@@ -582,6 +709,7 @@ controls.onTap((tap) => {
   const corner = nearestAlignment(crystal.worldToLocal(hit.point.clone()));
   const index = ALIGNMENTS.indexOf(corner);
   field.ripple(hit.point);
+  shieldMovedSinceTap = false;
   const aligned = alignment();
   // Perfect is earned: a calm tap that lands on the beat, as heard.
   heat += 1;
@@ -603,8 +731,9 @@ controls.onTap((tap) => {
   if (tune.get('tapStyle') === 'twist') {
     // Twist: the tapped corner turns toward its own socket, more gently as it nears it.
     pointing(corner, home);
-    const error = home.angleTo(corner.corner);
-    torque.crossVectors(home, corner.corner);
+    const goal = socketDirection(corner, target);
+    const error = home.angleTo(goal);
+    torque.crossVectors(home, goal);
     if (torque.lengthSq() < 1e-6) torque.set(0, 0, 0);
     // Scaled by spin-down, so a twist carries the same distance however sticky the gem.
     else torque.normalize().multiplyScalar(strength * (0.6 * error + 0.05) * tune.get('spinDown'));
@@ -621,7 +750,7 @@ controls.onTap((tap) => {
     jolt.randomDirection().multiplyScalar(tune.get('jolt') * strength * (0.5 + heat) * 0.8);
   } else jolt.set(0, 0, 0);
   torque.add(jolt);
-  showForces(hit.point, corner, tier, timing, pointing(corner, home).angleTo(corner.corner), offBeat <= tune.get('beatWindow') && !onBeat);
+  showForces(hit.point, corner, tier, timing, pointing(corner, home).angleTo(socketDirection(corner, target)), offBeat <= tune.get('beatWindow') && !onBeat);
   // Perfect taps on a lock feed resonance.
   if (locked && overdrive <= 0 && tier === 'perfect') resonance = Math.min(1, resonance + tune.get('perfectFill'));
 
@@ -691,7 +820,6 @@ function approach(current: number, target: number, up: number, down: number, dt:
 
 const axis = new THREE.Vector3();
 const turn = new THREE.Quaternion();
-const identity = new THREE.Quaternion();
 const wander = new THREE.Vector3();
 const tip = new THREE.Vector3();
 const background = app.scene.background instanceof THREE.Color ? app.scene.background : new THREE.Color();
@@ -732,9 +860,12 @@ app.onUpdate((dt) => {
 
   // Lock in near perfect alignment: a gentle magnet holds it, but taps can shake it loose.
   const aligned = alignment();
-  if (!locked && aligned >= LOCK_AT && spin.length() < 0.8) lockIn();
+  // Unless the shield is allowed to, only a tap completes a lock: turning the shield
+  // brings the sockets close, and the player's taps finish the job.
+  const lockable = !shieldMovedSinceTap || tune.get('shieldLock');
+  if (!locked && lockable && aligned >= LOCK_AT && spin.length() < 0.8) lockIn();
   else if (locked && aligned < UNLOCK_AT) unlock();
-  if (locked) crystal.quaternion.slerp(identity, 1 - Math.exp(-(overdrive > 0 ? 6 : tune.get('magnet')) * dt * tune.get('gemSpeed')));
+  if (locked) crystal.quaternion.slerp(shield.quaternion, 1 - Math.exp(-(overdrive > 0 ? 6 : tune.get('magnet')) * dt * tune.get('gemSpeed')));
   forceView.update(dt, spin, forceSwitches());
 
   // Resonance fills while locked and drains slowly when not; full sets off Overdrive.
@@ -805,13 +936,15 @@ app.onUpdate((dt) => {
   stars.rotation.x += dt * 0.15 * od;
   background.copy(COLD).lerp(WARM, intensity * 0.6 + od * 0.4);
   if (tune.get('orbit') && !app.reducedMotion) rig.yaw += dt * 0.25 * od;
-  rig.drive(controls);
+  // With the turnable shield on, a drag turns the shield, so the camera only zooms.
+  rig.drive(tune.get('shield') ? { look: { x: 0, y: 0 }, zoom: controls.zoom } : controls);
+  updateShield(dt);
 
   // Tethers and sockets: the worst corner pulses, to say "tap this one".
   let worst = -1;
   let worstError = 0.08;
   ALIGNMENTS.forEach((entry, index) => {
-    const error = pointing(entry, tip).angleTo(entry.corner) / Math.PI;
+    const error = pointing(entry, tip).angleTo(socketDirection(entry, socketAt)) / Math.PI;
     if (error > worstError) {
       worst = index;
       worstError = error;
@@ -819,11 +952,11 @@ app.onUpdate((dt) => {
   });
   const pulse = beat;
   ALIGNMENTS.forEach((entry, index) => {
-    const error = pointing(entry, tip).angleTo(entry.corner) / Math.PI;
+    const error = pointing(entry, tip).angleTo(socketDirection(entry, socketAt)) / Math.PI;
     const socket = sockets[index];
     const socketHalo = socketHalos[index];
     if (!socket || !socketHalo) return;
-    tethers.setEnds(index, tip.multiplyScalar(GEM), socket.position);
+    tethers.setEnds(index, tip.multiplyScalar(GEM), socket.getWorldPosition(socketAt));
     const wrong = Math.min(1, error * 3);
     tethers.setStrength(index, index === worst ? 0.35 + 0.65 * pulse : 0.03 + 0.6 * wrong);
 

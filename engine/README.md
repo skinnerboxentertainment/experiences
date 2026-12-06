@@ -204,6 +204,23 @@ save.save();          // store now, after something that must not be lost
 State is a flat record of numbers, strings and booleans. A stored field is used only if
 its type matches its default, so fields can be added or changed between releases.
 
+## Turning things by dragging
+
+```ts
+const detents = new Detents(THREE.MathUtils.degToRad(15)); // a heavy dial: 15° clicks; 0 is smooth
+controls.onDrag((drag) => {
+  const area = { x: centreX, y: centreY, radius };          // the object's outline on screen, CSS px
+  const view = arcballDrag(drag.x - drag.dx, drag.y - drag.dy, drag.x, drag.y, area);
+  for (const click of detents.add(viewToWorld(view, app.camera.quaternion))) {
+    object.quaternion.premultiply(click);
+  }
+});
+```
+
+`arcballDrag` turns an object like a ball under the finger: a drag through the middle
+tilts it, a drag around the outline rolls it. Use `look: 'drag'` for the drag events,
+and pass the rig a zero look while dragging turns the object, so the camera holds still.
+
 ## Tuning: feel, flow and juice
 
 Keep every number that shapes how an experience feels in one typed list, not scattered
