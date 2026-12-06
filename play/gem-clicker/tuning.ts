@@ -10,6 +10,7 @@ import { defineOptions } from '../../engine/index.js';
  * - Flow: the rules and pacing of a session.
  * - Juice: the extra response layered on top. Each effect can be switched off on its
  *   own, and `juice` scales them all together.
+ * - Experimental: mechanics still being tried in hand, off by default.
  * - Debug: views that show what the game is doing, for tuning by sight. Off by default.
  */
 export const TUNING = defineOptions({
@@ -66,6 +67,12 @@ export const TUNING = defineOptions({
   beatThump: { type: 'toggle', label: 'Beat thump', group: 'Juice', default: true },
   shimmer: { type: 'toggle', label: 'Shimmer and sparkle sounds', group: 'Juice', default: true },
   haptics: { type: 'toggle', label: 'Haptics', group: 'Juice', default: true },
+
+  // Experimental
+  shield: { type: 'toggle', label: 'Turnable shield (drag)', group: 'Experimental', default: false },
+  shieldDetent: { type: 'range', label: 'Shield click (degrees, 0 smooth)', group: 'Experimental', default: 15, min: 0, max: 45, step: 5 },
+  shieldWeight: { type: 'range', label: 'Shield heaviness', group: 'Experimental', default: 0.5, min: 0, max: 1, step: 0.1 },
+  shieldLock: { type: 'toggle', label: 'Shield alone can lock', group: 'Experimental', default: false },
 
   // Debug
   forceArrows: { type: 'toggle', label: 'Tap force arrows', group: 'Debug', default: false },
