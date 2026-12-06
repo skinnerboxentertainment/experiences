@@ -145,6 +145,46 @@ describe('OrbitRig', () => {
     expect(new THREE.Vector3().crossVectors(forward, right).y).toBeLessThan(0);
   });
 
+  it('with free set, tumbles past the top with no pitch limit', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const target = new THREE.Vector3();
+    const orbit = new OrbitRig(camera, { target, distance: 10, pitch: 0.5, free: true });
+    orbit.turn({ x: 0, y: 1.5 });
+    expect(orbit.pitch).toBeCloseTo(2);
+    orbit.update();
+    // Over the top: the camera is on the far side, still 10 away and still looking at the target.
+    expect(camera.position.distanceTo(target)).toBeCloseTo(10);
+    expect(camera.getWorldDirection(new THREE.Vector3()).dot(target.clone().sub(camera.position).normalize())).toBeCloseTo(1);
+    // A full turn comes back round to where it started, kept within -π to π.
+    orbit.turn({ x: 0, y: Math.PI * 2 - 1.5 });
+    expect(orbit.pitch).toBeCloseTo(0.5);
+  });
+
+  it('with free set, turns smoothly over the top rather than flipping', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const orbit = new OrbitRig(camera, { target: new THREE.Vector3(), distance: 10, pitch: Math.PI / 2 - 0.01, free: true });
+    orbit.update();
+    const before = camera.quaternion.clone();
+    orbit.turn({ x: 0, y: 0.02 });
+    orbit.update();
+    expect(camera.quaternion.angleTo(before)).toBeLessThan(0.05);
+  });
+
+  it('with free set, keeps a sideways drag moving with the finger when upside down', () => {
+    const camera = new THREE.PerspectiveCamera();
+    const orbit = new OrbitRig(camera, { target: new THREE.Vector3(), distance: 10, pitch: 2.5, yaw: 0, free: true });
+    orbit.turn({ x: 0.1, y: 0 });
+    expect(orbit.yaw).toBeCloseTo(0.1);
+  });
+
+  it('without free, keeps the usual view: no roll, world up stays up', () => {
+    const { camera, rig: orbit } = rig();
+    orbit.update();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+    expect(right.y).toBeCloseTo(0);
+    expect(new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).y).toBeGreaterThan(0);
+  });
+
   it('returns to its starting view on reset', () => {
     const { rig: orbit } = rig();
     orbit.drive({ look: { x: 1, y: 0.3 }, zoom: 2 });

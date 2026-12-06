@@ -28,6 +28,11 @@ export interface OrbitRigConfig {
   readonly maxDistance?: number;
   readonly minPitch?: number;
   readonly maxPitch?: number;
+  /**
+   * No pitch limits: the camera can tumble over the top and underneath the target and
+   * keep going, as when turning an object over in the hand. Default false.
+   */
+  readonly free?: boolean;
 }
 
 /**
@@ -38,6 +43,8 @@ export class OrbitRig implements Rig {
   yaw: number;
   pitch: number;
   distance: number;
+  /** No pitch limits; see `OrbitRigConfig.free`. Can be changed while running. */
+  free: boolean;
   readonly target: THREE.Vector3;
   private readonly camera: THREE.Camera;
   private readonly home: { yaw: number; pitch: number; distance: number };
@@ -53,16 +60,24 @@ export class OrbitRig implements Rig {
     this.maxDistance = config.maxDistance ?? 20;
     this.minPitch = config.minPitch ?? 0.1;
     this.maxPitch = config.maxPitch ?? 1.4;
+    this.free = config.free ?? false;
     this.yaw = config.yaw ?? 0.6;
-    this.pitch = clamp(config.pitch ?? 0.5, this.minPitch, this.maxPitch);
+    this.pitch = this.free ? wrapAngle(config.pitch ?? 0.5) : clamp(config.pitch ?? 0.5, this.minPitch, this.maxPitch);
     this.distance = clamp(config.distance ?? 9, this.minDistance, this.maxDistance);
     this.home = { yaw: this.yaw, pitch: this.pitch, distance: this.distance };
   }
 
   /** Turns by a `Controls.look` amount. */
   turn(look: Vec2): void {
-    this.yaw -= look.x;
-    this.pitch = clamp(this.pitch + look.y, this.minPitch, this.maxPitch);
+    if (!this.free) {
+      this.yaw -= look.x;
+      this.pitch = clamp(this.pitch + look.y, this.minPitch, this.maxPitch);
+      return;
+    }
+    // Past the top the view is upside down, so a sideways drag turns the other way to
+    // keep moving with the finger.
+    this.yaw += Math.cos(this.pitch) < 0 ? look.x : -look.x;
+    this.pitch = wrapAngle(this.pitch + look.y);
   }
 
   /** Zooms by a `Controls.zoom` factor; above 1 moves closer. */
@@ -91,14 +106,25 @@ export class OrbitRig implements Rig {
   }
 
   update(): void {
+    if (!this.free) this.pitch = clamp(this.pitch, this.minPitch, this.maxPitch);
     const flat = Math.cos(this.pitch) * this.distance;
     this.camera.position.set(
       this.target.x + Math.sin(this.yaw) * flat,
       this.target.y + Math.sin(this.pitch) * this.distance,
       this.target.z + Math.cos(this.yaw) * flat,
     );
+    // The camera's up is the way the view moves as pitch rises, which turns smoothly
+    // over the top instead of flipping where "up" and the view line up. Within the
+    // usual limits it leans the same way as world up, so the view looks the same.
+    const sinPitch = Math.sin(this.pitch);
+    this.camera.up.set(-sinPitch * Math.sin(this.yaw), Math.cos(this.pitch), -sinPitch * Math.cos(this.yaw));
     this.camera.lookAt(this.target);
   }
+}
+
+/** An angle wrapped into -π to π, so a long tumble does not grow without bound. */
+function wrapAngle(angle: number): number {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
 export interface TopDownRigConfig {

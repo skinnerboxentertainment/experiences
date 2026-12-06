@@ -271,7 +271,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.14';
+const VERSION = 'v0.15';
 const flow = app.flow({ title: 'Resonance', hint: 'Tap the glowing corner on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -295,6 +295,8 @@ const rig = app.orbitRig({
   yaw: 0.6,
   minDistance: 6,
   maxDistance: 16,
+  // Tumble right round the gem, over the top and underneath (Free camera in Tuning).
+  free: tune.get('freeCamera'),
 });
 const save = app.save({
   /** 10 once shards are counted at ten per tap; older saves are scaled up on load. */
@@ -952,6 +954,7 @@ app.onUpdate((dt) => {
   if (tune.get('orbit') && !app.reducedMotion) rig.yaw += dt * 0.25 * od;
   // With the turnable shield on, a drag turns the shield, so the camera only zooms.
   // A drag that took hold of the shield never reaches the camera (see controls.onGrab).
+  rig.free = tune.get('freeCamera');
   rig.drive(controls);
   updateShield(dt);
 

@@ -82,6 +82,10 @@ app.start();
 Add `hint: 'Tap the crystal'` to `controls` for one game-specific line in the first-run
 hints.
 
+For a viewer or an object on a stand, `app.orbitRig({ target, free: true })` drops the
+tilt limits so the camera can tumble right round, over the top and underneath, turning
+smoothly through the poles. `rig.free` can be switched while playing.
+
 `move: 'dpad'` gives a fixed D-pad in the bottom corner and lays the buttons out like a
 classic pad: two as a diagonal pair, three or four as a diamond (primary at the bottom).
 The thumb can slide round the D-pad without lifting and roll between buttons; a thumb
