@@ -152,7 +152,7 @@ export interface OptionsPanel {
 const PANEL_STYLE =
   'position:absolute;top:12px;right:12px;width:min(320px,calc(100% - 24px));' +
   'max-height:calc(100% - 24px);overflow:auto;box-sizing:border-box;padding:16px;' +
-  'border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:rgba(16,20,24,0.94);' +
+  'border-radius:12px;border:1px solid rgba(255,255,255,0.2);background:#101418;' +
   'color:#dfe7ef;font:14px/1.4 system-ui,sans-serif;display:none;';
 const ROW_STYLE =
   'display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;';

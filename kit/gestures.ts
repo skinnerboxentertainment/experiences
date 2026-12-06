@@ -9,6 +9,12 @@ export interface GesturePoint {
 export interface GestureTap extends GesturePoint {
   /** 1 for a single tap, 2 for the second tap of a double-tap, and so on. */
   readonly count: number;
+  /**
+   * When the finger landed, on the event clock (`performance.now()` in a browser). The
+   * tap is reported after it lifts, on the next frame, so rhythm games that judge timing
+   * by the touch should use this rather than the time the handler runs.
+   */
+  readonly downTime: number;
 }
 
 export interface GestureDrag extends GesturePoint {
@@ -216,7 +222,7 @@ export class GestureSurface implements PointerConsumer {
       Math.hypot(pointer.x - last.x, pointer.y - last.y) <= this.multiTapSlop;
     const count = continues ? last.count + 1 : 1;
     this.lastTap = { time: pointer.time, x: pointer.x, y: pointer.y, count };
-    this.options.onTap?.({ x: pointer.x, y: pointer.y, count, kind: pointer.kind });
+    this.options.onTap?.({ x: pointer.x, y: pointer.y, count, kind: pointer.kind, downTime: pointer.downTime });
   }
 
   private endDrag(pointer: Pointer, cancelled: boolean): void {

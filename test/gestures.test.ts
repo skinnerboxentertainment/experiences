@@ -27,6 +27,14 @@ describe('GestureSurface', () => {
     expect(log).toEqual(['tap 103,100 x1']);
   });
 
+  it('reports when the finger landed, not when it lifted', () => {
+    const times: number[] = [];
+    const { router } = setup({ onTap: (e) => times.push(e.downTime) });
+    router.step(frame(0, raw('down', 1, 100, 100, 40)));
+    router.step(frame(200, raw('up', 1, 100, 100, 190)));
+    expect(times).toEqual([40]);
+  });
+
   it('does not fire a tap when the press outlasts tapMaxMs', () => {
     const { router, log } = setup({ longPressMs: 10_000 });
     router.step(frame(0, raw('down', 1, 100, 100, 0)));
