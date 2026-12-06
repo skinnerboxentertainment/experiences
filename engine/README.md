@@ -191,6 +191,8 @@ const power = app.hud.meter('Power');          // a bar at the top that fills an
 power.set(0.4);                                // shows 40%; or power.set(0.4, 'x3 6s')
 app.hud.banner('LEVEL UP', { color: '#ffe066' }); // big words across the screen for big moments
 app.tip('first-jump', 'Tap twice to double-jump'); // a teaching card, shown once ever
+const timing = app.hud.timingStrip();          // marks each tap early or late against the beat
+timing.setRange(0.3, 0.09); timing.setVisible(true); timing.mark(-0.04);
 const fire = app.hud.action('Fire', shoot);    // button in the bottom bar
 const shop = app.hud.sheet('Upgrades');        // tab that opens a scrolling list
 const item = shop.item({ title: 'Drill', detail: '+1 per tap', action: '10', onPress: buy });

@@ -37,6 +37,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
   padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(76, 194, 255, 0.5);
   background: rgba(16, 20, 24, 0.88); font-size: 15px; text-align: center; pointer-events: none; }
 .xp-tip[hidden] { display: none; }
+.xp-timing { position: absolute; left: 50%; top: calc(76px + env(safe-area-inset-top));
+  transform: translateX(-50%); width: min(280px, 70%); height: 16px; border-radius: 8px;
+  background: rgba(16, 20, 24, 0.7); pointer-events: none; }
+.xp-timing[hidden] { display: none; }
+.xp-timing-window { position: absolute; top: 0; bottom: 0; background: rgba(255, 224, 102, 0.25); }
+.xp-timing-beat { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 2px; margin-left: -1px;
+  background: #ffe066; }
+.xp-timing-label { position: absolute; top: 18px; left: 0; font-size: 10px; color: #9aa9b8; }
+.xp-timing-late { left: auto; right: 0; }
+.xp-timing-mark { position: absolute; top: 2px; bottom: 2px; width: 3px; margin-left: -1.5px;
+  border-radius: 2px; animation: xp-timing-fade 4s linear forwards; }
+@keyframes xp-timing-fade { 0% { opacity: 1; } 60% { opacity: 0.8; } 100% { opacity: 0; } }
 .xp-toasts { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 8px; }
 .xp-toast { padding: 6px 14px; border-radius: 16px; background: rgba(16, 20, 24, 0.85); }
 .xp-bar { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;

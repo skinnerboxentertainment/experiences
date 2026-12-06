@@ -525,3 +525,59 @@ export function createVignette(): { readonly mesh: THREE.Mesh; readonly strength
   mesh.renderOrder = 20;
   return { mesh, strength };
 }
+
+// --- Approach ring --------------------------------------------------------------------
+
+export interface ApproachRing {
+  readonly mesh: THREE.Mesh;
+  /** World radius of the ring; the line keeps a constant world width as it shrinks. */
+  setRadius(radius: number): void;
+  readonly color: { value: THREE.Color };
+  readonly opacity: { value: number };
+}
+
+/**
+ * The beat, seen coming: a thin ring that closes on its target and meets it exactly on
+ * the beat, so a thumb can land with it rather than react after it. Turn it to face the
+ * camera each frame.
+ */
+export function createApproachRing(): ApproachRing {
+  const uniforms = { uColor: { value: new THREE.Color() }, uOpacity: { value: 0 }, uWidth: { value: 0.05 } };
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      ...additive,
+      depthTest: false,
+      side: THREE.DoubleSide,
+      uniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uWidth;
+        varying vec2 vUv;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0;
+          float line = smoothstep(uWidth, 0.0, abs(d - 0.9));
+          gl_FragColor = vec4((uColor + 0.25) * line * uOpacity, 1.0);
+        }`,
+    }),
+  );
+  mesh.renderOrder = 9;
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    color: uniforms.uColor,
+    opacity: uniforms.uOpacity,
+    setRadius(radius) {
+      const scale = Math.max(0.01, radius / 0.9);
+      mesh.scale.setScalar(scale);
+      uniforms.uWidth.value = 0.045 / scale;
+    },
+  };
+}
