@@ -51,6 +51,12 @@ export interface GestureOptions {
   readonly multiTapSlop?: number;
   /** Hold time before a long-press fires, in ms. Default 500. */
   readonly longPressMs?: number;
+  /**
+   * Whether a press that has fired a long-press can still become a drag by moving past
+   * the slop: press, hold, then drag. Default false: after a long-press the press does
+   * nothing more.
+   */
+  readonly dragAfterLongPress?: boolean;
   readonly onTap?: (event: GestureTap) => void;
   readonly onLongPress?: (event: GesturePoint) => void;
   readonly onDragStart?: (event: GesturePoint) => void;
@@ -59,7 +65,8 @@ export interface GestureOptions {
   readonly onPinch?: (event: GesturePinch) => void;
 }
 
-type Mode = 'idle' | 'pending' | 'dragging' | 'pinching' | 'spent';
+/** `held`: a long-press has fired, and the press may still become a drag. */
+type Mode = 'idle' | 'pending' | 'held' | 'dragging' | 'pinching' | 'spent';
 
 interface PinchMetrics {
   readonly x: number;
@@ -111,7 +118,7 @@ export class GestureSurface implements PointerConsumer {
     this.owned.push(pointer);
     if (!first) {
       this.mode = 'pending';
-    } else if (this.owned.length === 2 && (this.mode === 'pending' || this.mode === 'dragging')) {
+    } else if (this.owned.length === 2 && (this.mode === 'pending' || this.mode === 'held' || this.mode === 'dragging')) {
       if (this.mode === 'dragging') this.endDrag(first, true);
       this.mode = 'pinching';
       this.pinch = this.measure();
@@ -121,7 +128,8 @@ export class GestureSurface implements PointerConsumer {
 
   onMove(pointer: Pointer): void {
     switch (this.mode) {
-      case 'pending': {
+      case 'pending':
+      case 'held': {
         if (pointer !== this.owned[0]) return;
         const dx = pointer.x - pointer.startX;
         const dy = pointer.y - pointer.startY;
@@ -183,7 +191,7 @@ export class GestureSurface implements PointerConsumer {
     if (this.mode !== 'pending') return;
     const pointer = this.owned[0];
     if (!pointer || now - pointer.downTime < this.longPressMs) return;
-    this.mode = 'spent';
+    this.mode = this.options.dragAfterLongPress ? 'held' : 'spent';
     this.options.onLongPress?.({ x: pointer.x, y: pointer.y, kind: pointer.kind });
   }
 

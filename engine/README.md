@@ -208,18 +208,27 @@ its type matches its default, so fields can be added or changed between releases
 
 ```ts
 const detents = new Detents(THREE.MathUtils.degToRad(15)); // a heavy dial: 15° clicks; 0 is smooth
-controls.onDrag((drag) => {
-  const area = { x: centreX, y: centreY, radius };          // the object's outline on screen, CSS px
-  const view = arcballDrag(drag.x - drag.dx, drag.y - drag.dy, drag.x, drag.y, area);
-  for (const click of detents.add(viewToWorld(view, app.camera.quaternion))) {
-    object.quaternion.premultiply(click);
-  }
+controls.onGrab({
+  hits: (start) => Math.hypot(start.x - area.x, start.y - area.y) <= area.radius, // starts on it?
+  move(drag) {
+    const view = arcballDrag(drag.x - drag.dx, drag.y - drag.dy, drag.x, drag.y, area);
+    for (const click of detents.add(viewToWorld(view, app.camera.quaternion))) {
+      object.quaternion.premultiply(click);
+    }
+  },
+  end: () => detents.release(),
 });
 ```
 
+`controls.onGrab` lets a drag that starts on something move it, while a drag that starts
+anywhere else still turns the camera (`look: 'drag'`). The first grabber whose `hits`
+accepts the starting point holds the drag until the finger lifts, even if it slides off;
+`controls.grabbing` says whether one is held. `area` is the object's outline on screen in
+CSS pixels.
+
 `arcballDrag` turns an object like a ball under the finger: a drag through the middle
-tilts it, a drag around the outline rolls it. Use `look: 'drag'` for the drag events,
-and pass the rig a zero look while dragging turns the object, so the camera holds still.
+tilts it, a drag around the outline rolls it. Make the arcball's radius a little smaller
+than the outline to give the object a ring near its edge that rolls it.
 
 ## Tuning: feel, flow and juice
 

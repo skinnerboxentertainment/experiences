@@ -201,7 +201,7 @@ test('the Tuning panel opens from the options panel, groups its settings and kee
   expect(errors).toEqual([]);
 });
 
-test('Resonance: with the turnable shield on, a drag turns the shield rather than the camera', async ({ page }) => {
+test('Resonance: with the turnable shield on, a drag on the shield turns it and a drag off it does not', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('./play/gem-clicker/?tune=shield=on,drift=0');
   await expect(page.locator('.xp-flow-button')).toBeVisible({ timeout: 10_000 });
@@ -216,14 +216,19 @@ test('Resonance: with the turnable shield on, a drag turns the shield rather tha
   const cdp = await page.context().newCDPSession(page);
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
-  const drag = async () => {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 60, y: cy }] });
+  const drag = async (y = cy) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx - 60, y }] });
     for (let i = 1; i <= 20; i++) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 60 + i * 6, y: cy }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx - 60 + i * 6, y }] });
       await page.waitForTimeout(16);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   };
+  // A drag in the empty space below the shield turns the camera, which leaves the
+  // alignment alone.
+  await drag(cy + box.height * 0.3);
+  await page.waitForTimeout(800);
+  await expect(aligned).toHaveText('41%');
   // Turning the shield changes how well the gem lines up with it. A slow machine can
   // drop the first drag while play is still starting, so allow a few.
   await expect(async () => {
