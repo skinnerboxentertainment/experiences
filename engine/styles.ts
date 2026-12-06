@@ -42,19 +42,20 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
 .xp-item-detail { color: #9aa9b8; }
 .xp-popups { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .xp-popup { position: absolute; left: 0; top: 0; font-weight: 800; white-space: nowrap;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6); will-change: transform, opacity; }
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.9), 0 2px 8px rgba(0, 0, 0, 0.7); will-change: transform, opacity; }
 .xp-flow { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(10, 13, 18, 0.55); pointer-events: auto; }
 .xp-flow[hidden] { display: none; }
 .xp-flow-card { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px;
-  max-width: min(420px, calc(100% - 48px)); text-align: center; }
+  max-width: min(420px, calc(100% - 48px)); text-align: center;
+  border-radius: 16px; background: rgba(10, 13, 18, 0.82); }
 .xp-flow-title { margin: 0; font-size: clamp(28px, 8vw, 44px); line-height: 1.1; }
 .xp-flow-lines { margin: 0; white-space: pre-line; color: #c3cfdb; font-size: 16px; }
 .xp-flow-lines:empty { display: none; }
 .xp-flow-version { margin: 0; color: #7f8b99; font-size: 12px; }
 .xp-flow-version:empty { display: none; }
 .xp-flow-button { min-height: 56px; min-width: 200px; font-size: 18px; border-color: #4cc2ff; }
-.xp-hints { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+.xp-hints { position: absolute; left: 50%; top: 76%; transform: translate(-50%, -50%);
   display: flex; flex-direction: column; gap: 4px; padding: 12px 18px; border-radius: 12px;
   background: rgba(16, 20, 24, 0.78); font-size: 15px; text-align: center; pointer-events: none;
   max-width: calc(100% - 48px); }
