@@ -9,7 +9,7 @@ import {
   type BurstOptions,
   type PopupOptions,
 } from '../../engine/index.js';
-import { createBeams, createForceField, createNebula, createShockwave, createWarp, gemShader, type Look } from './look.js';
+import { createBeams, createForceField, createNebula, createShockwave, createVignette, createWarp, gemShader, type Look } from './look.js';
 import { createForceView } from './forces.js';
 import { TUNING } from './tuning.js';
 
@@ -39,8 +39,23 @@ type Alignment = (typeof ALIGNMENTS)[number];
 
 // Sounds are built once here: the engine caches each by its array.
 const SPARKLE = [0.35, 0, 2000, 0, 0, 0.12, 0];
-/** Rising steps for a streak of quick, well-aligned taps: root, third, fifth, octave... */
-const LADDER = [0, 3, 7, 12, 15, 19, 24];
+/** A minor pentatonic, in semitones above A: every note the game plays comes from it. */
+const SCALE = [0, 3, 5, 7, 10];
+/**
+ * The note `steps` places up the scale from `note` (semitones from A4), so melodies built
+ * from any corner stay in key. A note between scale tones starts from the one below.
+ */
+function scaleUp(note: number, steps: number): number {
+  const octave = Math.floor(note / 12);
+  const within = note - octave * 12;
+  let degree = 0;
+  for (let i = 0; i < SCALE.length; i++) if ((SCALE[i] ?? 0) <= within) degree = i;
+  const target = degree + steps;
+  const wrap = Math.floor(target / SCALE.length);
+  return (octave + wrap) * 12 + (SCALE[target - wrap * SCALE.length] ?? 0);
+}
+/** Places up the scale for each Perfect in a run: climbing in thirds to two octaves up. */
+const LADDER = [0, 2, 4, 5, 7, 9, 10];
 const semitones = (n: number): number => 2 ** (n / 12);
 /** A4: corner notes and chimes are counted in semitones from here. */
 const A4 = 440;
@@ -48,24 +63,32 @@ const A4 = 440;
 const PURE = { inharmonicity: 0, sustain: 1 };
 /** A dull, clanging strike, for taps that barely register. */
 const DULL = { inharmonicity: 1, sustain: 0 };
-/** The cage's hum sits on A2; its second voice beats against it until the gem locks. */
-const HUM_HZ = 110;
-/** Fastest beating, in beats per second, with the gem far out of true. */
-const HUM_MAX_BEAT = 12;
+/** The cage's hum sits on A3, high enough for phone speakers to carry; its second voice
+ * beats against it until the gem locks. */
+const HUM_HZ = 220;
+/** Fastest beating, in beats per second, with the gem far out of true: a wobble, not a buzz. */
+const HUM_MAX_BEAT = 7;
 /** Alignment at which the gem snaps and locks, and below which a lock breaks. */
 const LOCK_AT = 0.95;
 const UNLOCK_AT = 0.9;
 /** Encores past this stop raising the Overdrive multiplier (x3 plus one per Encore). */
 const ENCORE_MAX = 3;
-/** A soft, low thump on every beat, so the rhythm can be heard as well as seen. */
-const PULSE = [0.4, 0, 70, 0.002, 0.03, 0.12, 0, 1, -3];
+/**
+ * The beat, heard: a round thump with enough pitch for a phone speaker, and a short high
+ * tick that marks the exact moment. The first beat of each bar is accented.
+ */
+const PULSE = [0.5, 0, 180, 0.002, 0.03, 0.1, 0, 1, -6];
+const TICK = [0.18, 0, 2000, 0, 0.004, 0.02, 0, 1];
 
 const COLD = new THREE.Color(0x0d0f1a);
 const app = createExperience({ storageKey: 'gem-clicker', background: COLD.getHex() });
 // Feel, flow and juice settings (see tuning.ts), live-adjustable from the gear.
 const tune = app.tuning(TUNING);
-app.scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x1a1030, 2));
-const sun = new THREE.DirectionalLight(0xffffff, 2);
+// Bright enough to read the cold grey gem; dimmed as it heats (see the frame loop), when
+// its own glow should carry it instead.
+const sky = new THREE.HemisphereLight(0xbfd4ff, 0x1a1030, 1.4);
+app.scene.add(sky);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
 sun.position.set(3, 5, 2);
 app.scene.add(sun);
 
@@ -256,9 +279,18 @@ const nebula = createNebula(look);
 app.scene.add(nebula);
 const warp = createWarp(look);
 app.scene.add(warp);
+const vignette = createVignette();
+app.scene.add(vignette.mesh);
+/**
+ * A larger, unseen shape around the gem that taps are also tested against, so a tap that
+ * just misses an edge or corner still counts. Kept out of the scene: it never draws.
+ */
+const tapZone = new THREE.Mesh(new THREE.SphereGeometry(GEM * 1.3, 16, 12));
+tapZone.updateMatrixWorld();
 
 // An expanding ring for perfect taps, locks and Overdrive.
 const shockwave = createShockwave();
+shockwave.mesh.visible = false;
 app.scene.add(shockwave.mesh);
 function ringOut(at: THREE.Vector3, color: number, size: number): void {
   if (!tune.get('rings')) return;
@@ -267,19 +299,35 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
   shockwave.mesh.scale.setScalar(size / 2);
   shockwave.color.value.set(color);
   shockwave.progress.value = 0;
-  app.tweens.to(shockwave.progress, { value: 1 }, { duration: 0.45, ease: ease.cubicOut });
+  shockwave.mesh.visible = true;
+  app.tweens.to(shockwave.progress, { value: 1 }, { duration: 0.45, ease: ease.cubicOut, onComplete: () => (shockwave.mesh.visible = false) });
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.16';
+const VERSION = 'v0.17';
 const flow = app.flow({ title: 'Resonance', hint: 'Turn the gem until every corner meets its colour. Tap on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
 // tuned, slowing as it nears alignment and falling still at the lock.
-const hum = app.drone({ freq: HUM_HZ, beatHz: HUM_MAX_BEAT, volume: 0.3, cutoff: 300 });
+const hum = app.drone({ freq: HUM_HZ, beatHz: HUM_MAX_BEAT, volume: 0.3, cutoff: 700 });
 flow.onChange(() => {
   if (!flow.playing) hum.set({ volume: tune.get('hum') ? 0.08 : 0, beatHz: 0 });
 });
+
+/** Where the camera starts, and returns to on a double-tap. */
+const HOME_PITCH = 0.35;
+const HOME_YAW = 0.6;
+/**
+ * The camera distance at which the cage and its sockets fit the screen's narrower side,
+ * so the gem fills a phone held either way.
+ */
+function fitDistance(aspect = app.camera.aspect): number {
+  const vertical = THREE.MathUtils.degToRad(app.camera.fov);
+  const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * aspect);
+  const reach = (CAGE + 0.35) * 1.12;
+  return THREE.MathUtils.clamp(reach / Math.sin(Math.min(vertical, horizontal) / 2), 6, 16);
+}
+let fitted = 0;
 
 const controls = app.controls({
   move: 'none',
@@ -288,9 +336,10 @@ const controls = app.controls({
 });
 const rig = app.orbitRig({
   target: crystal.position,
-  distance: 10,
-  pitch: 0.35,
-  yaw: 0.6,
+  // The camera learns the screen's shape on the first frame; the window knows it now.
+  distance: fitDistance(window.innerWidth / Math.max(1, window.innerHeight)),
+  pitch: HOME_PITCH,
+  yaw: HOME_YAW,
   minDistance: 6,
   maxDistance: 16,
   // Tumble right round the gem, over the top and underneath (Free camera in Tuning).
@@ -399,7 +448,7 @@ const items = UPGRADES.map((upgrade) =>
       save.data.shards -= price;
       save.data[upgrade.field] += 1;
       save.save();
-      chime([0, 4, 7, 12], 0.06);
+      chime([0, 3, 7, 12], 0.06);
       juice.burst(crystal.position, { color: 0xffe066, count: 40, speed: 6 });
     },
   }),
@@ -564,8 +613,8 @@ function lockIn(): void {
     encore = Math.min(ENCORE_MAX, encore + 1);
     resonance = 0.5;
     quarter = 2;
-    const lift = encore * 2;
-    chime([lift, lift + 7, lift + 12, lift + 16, lift + 19], 0.045, 0.9);
+    // Each Encore starts the run one place higher up the scale.
+    chime([0, 2, 4, 5, 7].map((step) => scaleUp(0, step + encore)), 0.045, 0.9);
     burstSockets(20, 4);
     ringOut(crystal.position, 0xffe066, 8);
     juice.popup(`ENCORE x${3 + encore}`, overGem(), { color: '#ffe066', size: 34 });
@@ -574,7 +623,7 @@ function lockIn(): void {
     save.save();
     return;
   }
-  chime([0, 7, 12, 16], 0.05, 0.8);
+  chime([0, 7, 12, 15], 0.05, 0.8);
   // The answering chord lands on the next beat, so the lock sounds part of the music.
   app.sound('success', { when: heardAt(nextBeatTime()) });
   burstSockets(14, 2.5);
@@ -600,7 +649,7 @@ function startOverdrive(): void {
   overdrive = tune.get('overdrive');
   save.data.overdrives += 1;
   save.save();
-  chime([0, 4, 7, 12, 16, 19, 24], 0.05);
+  chime([0, 3, 7, 12, 15, 19, 24], 0.05);
   app.sound('powerup');
   burstSockets(30, 5);
   juice.burst(crystal.position, { color: 0xffffff, count: 60, speed: 8, life: 0.8 });
@@ -765,9 +814,34 @@ function showForces(
   }
 }
 
-controls.onTap((tap) => {
+/** Turns the camera back to where it started, as a double-tap off the gem asks. */
+function recentre(): void {
+  app.tweens.cancel(rig);
+  // The short way round, as the free camera's angles can have wound on.
+  const yaw = rig.yaw + THREE.MathUtils.euclideanModulo(HOME_YAW - rig.yaw + Math.PI, Math.PI * 2) - Math.PI;
+  const pitch = rig.pitch + THREE.MathUtils.euclideanModulo(HOME_PITCH - rig.pitch + Math.PI, Math.PI * 2) - Math.PI;
+  app.tweens.to(rig, { yaw, pitch, distance: fitDistance() }, { duration: 0.5, ease: ease.cubicOut });
+  app.sound('blip', { volume: 0.4 });
+}
+
+/** The gem under a tap: its surface, or failing that the forgiving zone around it. */
+function gemUnder(tap: { x: number; y: number }): { point: THREE.Vector3 } | null {
   const hit = app.pick(tap, [crystal]);
-  if (!hit) return;
+  if (hit) return hit;
+  tapZone.position.copy(crystal.position);
+  tapZone.updateMatrixWorld();
+  const near = app.pick(tap, [tapZone]);
+  if (!near) return null;
+  // Pulled in to the gem, so the corner and turn are worked out as for a direct hit.
+  return { point: near.point.sub(crystal.position).setLength(GEM * 0.8).add(crystal.position) };
+}
+
+controls.onTap((tap) => {
+  const hit = gemUnder(tap);
+  if (!hit) {
+    if (tap.count === 2) recentre();
+    return;
+  }
   const corner = nearestAlignment(crystal.worldToLocal(hit.point.clone()));
   const index = ALIGNMENTS.indexOf(corner);
   field.ripple(hit.point);
@@ -831,10 +905,11 @@ controls.onTap((tap) => {
   if (locked && overdrive <= 0 && tier === 'perfect') resonance = Math.min(1, resonance + tune.get('perfectFill'));
 
   // A run of Perfects climbs the notes of the chord.
-  const step = LADDER[Math.min(streak, LADDER.length - 1)] ?? 0;
+  const climbed = scaleUp(corner.note, LADDER[Math.min(streak, LADDER.length - 1)] ?? 0);
+  const step = climbed - corner.note;
   // Misaligned taps ring flat, always the same way, so "off" can be heard and learned.
   const sour = -(1 - aligned) * 0.7;
-  const freq = A4 * semitones(corner.note + step + sour + (Math.random() - 0.5) * 0.08);
+  const freq = A4 * semitones(climbed + sour + (Math.random() - 0.5) * 0.08);
   const volume = 0.85 + Math.random() * 0.15;
   // The bowl itself follows play: clangy and damped when cold, pure and ringing when hot.
   const tone = { inharmonicity: 1 - intensity, sustain: 0.2 + 0.8 * intensity };
@@ -853,7 +928,7 @@ controls.onTap((tap) => {
   app.bell(freq, tone, { volume });
   // The hotter the play, the more shimmer each tap carries: a pure octave above.
   if (intensity > 0.5 && tune.get('shimmer')) app.bell(freq * 2, PURE, { volume: (intensity - 0.5) * 0.9 });
-  if (overdrive > 0) chime([corner.note + 7, corner.note + 12], 0.045, 0.5);
+  if (overdrive > 0) chime([scaleUp(climbed, 3), scaleUp(climbed, 5)], 0.045, 0.5);
   if (tier === 'perfect' && streak % 5 === 0) {
     if (tune.get('shimmer')) app.sound(SPARKLE, { pitch: semitones(step) });
     juice.popup(`Streak ${streak} +${2 * Math.min(streak, 25)}%`, overGem(), { color: '#ffffff', size: 20 });
@@ -903,6 +978,8 @@ const wander = new THREE.Vector3();
 const tip = new THREE.Vector3();
 const background = app.scene.background instanceof THREE.Color ? app.scene.background : new THREE.Color();
 const WARM = new THREE.Color(0x1a1040);
+/** Overdrive's sky: a deep, dark gold that lets the gem blaze. */
+const GOLD = new THREE.Color(0x1c1405);
 
 app.onUpdate((dt) => {
   time += dt;
@@ -988,7 +1065,12 @@ app.onUpdate((dt) => {
   const nextBeat = Math.ceil(app.beat.beatAt(now));
   if (nextBeat !== pulsedBeat && app.beat.timeOfBeat(nextBeat) - now < 0.1 + (app.audio.now - now)) {
     pulsedBeat = nextBeat;
-    if (tune.get('beatThump')) app.sound(PULSE, { volume: 0.5 + 0.5 * intensity, when: heardAt(app.beat.timeOfBeat(nextBeat)) });
+    if (tune.get('beatThump')) {
+      const when = heardAt(app.beat.timeOfBeat(nextBeat));
+      const accent = nextBeat % 4 === 0;
+      app.sound(PULSE, { volume: (0.5 + 0.5 * intensity) * (accent ? 1.2 : 0.85), when });
+      app.sound(TICK, { volume: accent ? 1 : 0.6, pitch: accent ? 1.5 : 1, when });
+    }
   }
   look.uPulse.value = tune.get('beatPulse') ? beat * (locked ? 0.1 + 0.25 * resonance : 0.04) : 0;
 
@@ -996,7 +1078,7 @@ app.onUpdate((dt) => {
   const outOfTrue = 1 - THREE.MathUtils.clamp((aligned - 0.4) / (LOCK_AT - 0.4), 0, 1);
   hum.set({
     beatHz: locked || overdrive > 0 ? 0 : HUM_MAX_BEAT * outOfTrue ** 1.5,
-    cutoff: 250 + 2200 * intensity ** 2,
+    cutoff: 700 + 2000 * intensity ** 2,
     volume: tune.get('hum') ? 0.22 + 0.2 * intensity : 0,
   });
   look.uTime.value = time;
@@ -1010,17 +1092,28 @@ app.onUpdate((dt) => {
   const backdropOn = tune.get('backdrop');
   nebula.visible = backdropOn;
   stars.visible = backdropOn;
-  warp.visible = backdropOn && !app.reducedMotion;
-  gemHalo.material.opacity = intensity * 0.35 + od * 0.35;
+  warp.visible = backdropOn && !app.reducedMotion && od > 0.01;
+  // Capped, so the glow frames the gem rather than washing over it.
+  gemHalo.material.opacity = Math.min(0.4, intensity * 0.3 + od * 0.15);
+  vignette.mesh.visible = od > 0.01 || intensity > 0.5;
+  vignette.strength.value = 0.25 * THREE.MathUtils.smoothstep(intensity, 0.5, 0.9) + 0.4 * od;
+  sky.intensity = 1.4 - 0.8 * intensity;
+  sun.intensity = 1.6 - 0.8 * intensity;
   gemHalo.scale.setScalar(4 + 3 * intensity + od * 2 + look.uPulse.value * 4);
   starMaterial.opacity = 0.12 + 0.6 * intensity;
   starMaterial.size = 0.5 + od * 0.6;
   stars.rotation.y += dt * (0.01 + 0.6 * od);
   stars.rotation.x += dt * 0.15 * od;
-  background.copy(COLD).lerp(WARM, intensity * 0.6 + od * 0.4);
+  background.copy(COLD).lerp(WARM, intensity * 0.6).lerp(GOLD, od);
   if (tune.get('orbit') && !app.reducedMotion) rig.yaw += dt * 0.25 * od;
   // With the turnable shield on, a drag turns the shield, so the camera only zooms.
   // A drag that took hold of the shield never reaches the camera (see controls.onGrab).
+  // Keep the gem framed when the phone turns: scale the player's zoom with the fit.
+  const fit = fitDistance();
+  // The first frame is the first time the screen's shape is known: frame it then.
+  if (fitted === 0) rig.distance = fit;
+  else if (Math.abs(fit - fitted) > 1e-3) rig.distance *= fit / fitted;
+  fitted = fit;
   rig.free = tune.get('freeCamera');
   // The player's zoom works on the distance without any punch; the punch rides on top.
   rig.distance += punch.applied;
@@ -1056,7 +1149,7 @@ app.onUpdate((dt) => {
     const nudge = index === worst ? 0.25 * pulse : 0;
     socket.scale.setScalar(0.7 + lit * 0.7 + nudge + kick * 0.6);
     socket.material.color.set(entry.color).multiplyScalar((0.3 + lit * 0.7) * (0.55 + 0.45 * intensity));
-    socketHalo.material.opacity = Math.min(0.75, lit * (0.1 + 0.7 * intensity) + kick * 0.4);
+    socketHalo.material.opacity = Math.min(0.55, lit * (0.1 + 0.7 * intensity) + kick * 0.4);
     socketHalo.scale.setScalar(0.8 + lit * intensity * 1.3 + kick + od * 0.4);
   });
 

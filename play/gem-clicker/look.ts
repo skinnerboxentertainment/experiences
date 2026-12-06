@@ -61,7 +61,11 @@ export function gemShader(material: THREE.MeshStandardMaterial, look: Look): voi
         '#include <color_fragment>',
         `#include <color_fragment>
         float grey = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = mix(vec3(grey) * 0.7, diffuseColor.rgb, 0.25 + 0.75 * uIntensity);`,
+        diffuseColor.rgb = mix(vec3(grey) * 0.7, diffuseColor.rgb, 0.25 + 0.75 * uIntensity);
+        // The glow below is tinted by this; the lit surface itself fades as the stone heats,
+        // so a hot gem shows its depth and colour rather than a white, lamp-lit face.
+        vec3 gemTint = diffuseColor.rgb;
+        diffuseColor.rgb *= 1.0 - 0.65 * smoothstep(0.1, 0.7, uIntensity);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -80,18 +84,18 @@ export function gemShader(material: THREE.MeshStandardMaterial, look: Look): voi
 
         // Light bent into the stone and back out, tinted by the facet's colour; in
         // Overdrive each colour bends by a different amount, splitting into fire.
-        vec3 inner = gemInner(V, N, Nw, 2.42, lightT) * diffuseColor.rgb * 1.6;
+        vec3 inner = gemInner(V, N, Nw, 2.42, lightT) * gemTint * 1.6;
         vec3 fire = vec3(
           gemInner(V, N, Nw, 2.30, lightT).r,
           gemInner(V, N, Nw, 2.42, lightT).g,
-          gemInner(V, N, Nw, 2.56, lightT).b) * mix(diffuseColor.rgb, vec3(1.0), 0.6) * 1.5;
+          gemInner(V, N, Nw, 2.56, lightT).b) * mix(gemTint, vec3(1.0), 0.6) * 1.5;
         inner = mix(inner, fire, uOverdrive * 0.85) * (1.0 - F);
         totalEmissiveRadiance += (refl + inner) * shine;
 
         // A hard, bright rim on each facet.
         float rim = pow(1.0 - facing, 2.0);
-        totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0), 0.3) * smoothstep(0.35, 0.8, rim) * (0.1 + 0.5 * uIntensity);
-        totalEmissiveRadiance += diffuseColor.rgb * (0.15 * uIntensity + uPulse);
+        totalEmissiveRadiance += mix(gemTint, vec3(1.0), 0.3) * smoothstep(0.35, 0.8, rim) * (0.1 + 0.5 * uIntensity);
+        totalEmissiveRadiance += gemTint * (0.15 * uIntensity + uPulse);
 
         // Sparkle: single faces flash, more of them the better the play. A face is known by
         // its normal in the gem's own space, so the choice holds steady as it turns.
@@ -107,7 +111,7 @@ export function gemShader(material: THREE.MeshStandardMaterial, look: Look): voi
         float n = sin(dot(p, vec3(1.7, 0.9, -1.3)) * 3.0 + uTime * 1.1) * sin(dot(p, vec3(-0.8, 1.6, 1.1)) * 3.4 - uTime * 0.8)
           + 0.5 * sin(dot(p, vec3(1.1, -1.4, 0.7)) * 5.0 + uTime * 1.7);
         float veins = pow(1.0 - min(1.0, abs(n)), 10.0);
-        totalEmissiveRadiance += diffuseColor.rgb * veins * smoothstep(0.5, 0.9, uIntensity) * (0.9 + 3.0 * uPulse + uOverdrive);
+        totalEmissiveRadiance += gemTint * veins * smoothstep(0.5, 0.9, uIntensity) * (0.9 + 3.0 * uPulse + uOverdrive);
 
         // Soft limit: squeeze highlights rather than clip them, so colour survives in Overdrive.
         float peak = max(max(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b);
@@ -301,7 +305,13 @@ export function createForceField(radius: number, look: Look): ForceField {
       slot.set(onShell.x, onShell.y, onShell.z, 0);
     },
     update(dt) {
-      for (const slot of ripples) slot.w = Math.min(1, slot.w + dt * 1.4);
+      let rippling = false;
+      for (const slot of ripples) {
+        slot.w = Math.min(1, slot.w + dt * 1.4);
+        if (slot.w < 1) rippling = true;
+      }
+      // Cold and still it draws nothing, so skip drawing it at all.
+      mesh.visible = rippling || look.uIntensity.value > 0.03;
     },
   };
 }
@@ -383,8 +393,10 @@ export function createNebula(look: Look, radius = 60): THREE.Mesh {
           vec3 violet = vec3(0.35, 0.15, 0.6);
           vec3 teal = vec3(0.05, 0.35, 0.45);
           vec3 col = mix(teal, violet, b) * cloud;
-          col += vec3(0.6, 0.3, 0.1) * pow(cloud, 3.0) * uOverdrive;
-          gl_FragColor = vec4(col * (0.12 + 0.6 * uIntensity), 1.0);
+          // Overdrive turns it to dim gold rather than brightening it: the gem stays the
+          // brightest thing on screen.
+          col = mix(col, vec3(0.55, 0.36, 0.1) * cloud, uOverdrive * 0.8);
+          gl_FragColor = vec4(col * min(0.35, 0.12 + 0.45 * uIntensity), 1.0);
         }`,
     }),
   );
@@ -477,4 +489,39 @@ export function createShockwave(): Shockwave {
     }),
   );
   return { mesh, progress: uniforms.uProgress, color: uniforms.uColor };
+}
+
+// --- Vignette -------------------------------------------------------------------------
+
+/**
+ * Darkens the screen's edges, drawn over the scene. `strength` 0 to 1. Pulls the eye to
+ * the gem in Overdrive, when everything else is busiest.
+ */
+export function createVignette(): { readonly mesh: THREE.Mesh; readonly strength: { value: number } } {
+  const strength = { value: 0 };
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2),
+    new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { uStrength: strength },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          float d = length((vUv - 0.5) * vec2(1.0, 1.15)) * 2.0;
+          gl_FragColor = vec4(0.0, 0.0, 0.0, smoothstep(0.45, 1.25, d) * uStrength);
+        }`,
+    }),
+  );
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 20;
+  return { mesh, strength };
 }
