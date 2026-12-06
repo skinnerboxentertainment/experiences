@@ -18,6 +18,25 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; }
   border-radius: 10px; background: rgba(16, 20, 24, 0.7); }
 .xp-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #9aa9b8; }
 .xp-stat-value { font-size: 18px; font-variant-numeric: tabular-nums; }
+.xp-stat-meter { min-width: 104px; }
+.xp-meter { display: block; height: 5px; margin-top: 4px; border-radius: 3px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.15); }
+.xp-meter-fill { display: block; height: 100%; background: #b38cff; transform: scaleX(0);
+  transform-origin: left; transition: transform 0.15s linear; }
+.xp-banners { position: absolute; left: 0; right: 0; top: 20%; display: flex; justify-content: center;
+  pointer-events: none; }
+.xp-banner { font-weight: 800; letter-spacing: 0.04em; text-align: center; padding: 0 16px;
+  text-shadow: 0 0 4px rgba(0, 0, 0, 0.95), 0 2px 12px rgba(0, 0, 0, 0.8);
+  animation: xp-banner 1.4s ease-out forwards; }
+@keyframes xp-banner { 0% { opacity: 0; transform: scale(1.5); } 10% { opacity: 1; transform: scale(1); }
+  75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-12px); } }
+@media (prefers-reduced-motion: reduce) { .xp-banner { animation-name: xp-banner-calm; } }
+@keyframes xp-banner-calm { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.xp-tip { position: absolute; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom));
+  transform: translateX(-50%); width: max-content; max-width: min(360px, calc(100% - 48px));
+  padding: 10px 16px; border-radius: 12px; border: 1px solid rgba(76, 194, 255, 0.5);
+  background: rgba(16, 20, 24, 0.88); font-size: 15px; text-align: center; pointer-events: none; }
+.xp-tip[hidden] { display: none; }
 .xp-toasts { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 8px; }
 .xp-toast { padding: 6px 14px; border-radius: 16px; background: rgba(16, 20, 24, 0.85); }
 .xp-bar { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
