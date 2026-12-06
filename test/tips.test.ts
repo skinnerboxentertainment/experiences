@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { meterFill } from '../engine/hud.js';
+import { meterFill, stripPosition } from '../engine/hud.js';
 import { TipQueue, tuningUnlocked } from '../engine/tips.js';
 
 function memory(seen: string[] = []): { has(key: string): boolean; add(key: string): void; seen: string[] } {
@@ -83,5 +83,20 @@ describe('meterFill', () => {
     expect(meterFill(-1)).toBe(0);
     expect(meterFill(3)).toBe(1);
     expect(meterFill(Number.NaN)).toBe(0);
+  });
+});
+
+describe('stripPosition', () => {
+  it('puts the beat in the middle, early to the left and late to the right', () => {
+    expect(stripPosition(0, 0.3)).toBe(0.5);
+    expect(stripPosition(-0.15, 0.3)).toBeCloseTo(0.25);
+    expect(stripPosition(0.15, 0.3)).toBeCloseTo(0.75);
+  });
+
+  it('pins taps beyond the strip to its ends, and nonsense to the middle', () => {
+    expect(stripPosition(-1, 0.3)).toBe(0);
+    expect(stripPosition(1, 0.3)).toBe(1);
+    expect(stripPosition(Number.NaN, 0.3)).toBe(0.5);
+    expect(stripPosition(0.1, 0)).toBe(0.5);
   });
 });

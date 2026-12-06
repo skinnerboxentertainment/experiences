@@ -10,6 +10,7 @@ import { defineOptions } from '../../engine/index.js';
  * - Flow: the rules and pacing of a session.
  * - Juice: the extra response layered on top. Each effect can be switched off on its
  *   own, and `juice` scales them all together.
+ * - Beat cues: ways to see the beat coming, for landing taps on it.
  * - Experimental: mechanics still being tried in hand, off by default.
  * - Debug: views that show what the game is doing, for tuning by sight. Off by default.
  */
@@ -68,6 +69,12 @@ export const TUNING = defineOptions({
   beatThump: { type: 'toggle', label: 'Beat thump', group: 'Juice', default: true },
   shimmer: { type: 'toggle', label: 'Shimmer and sparkle sounds', group: 'Juice', default: true },
   haptics: { type: 'toggle', label: 'Haptics', group: 'Juice', default: true },
+
+  // Beat cues: ways to see the beat coming, each switched on its own.
+  approachRing: { type: 'toggle', label: 'Approach ring (closes on the beat)', group: 'Beat cues', default: true },
+  beatFlash: { type: 'toggle', label: 'Beat flash on cage and sockets', group: 'Beat cues', default: true },
+  countIn: { type: 'toggle', label: 'Count-in at start', group: 'Beat cues', default: true },
+  timingStrip: { type: 'toggle', label: 'Timing strip (early / late)', group: 'Beat cues', default: false },
 
   // Experimental
   shield: { type: 'toggle', label: 'Turnable shield (drag)', group: 'Experimental', default: false },

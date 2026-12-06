@@ -51,6 +51,26 @@ export function meterFill(value: number): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
 
+export interface HudTimingStrip {
+  /**
+   * Marks a tap `offset` seconds from the beat: negative early, to the left; positive
+   * late, to the right. Marks fade after a few seconds; the latest few stay.
+   */
+  mark(offset: number, color?: string): void;
+  /** Seconds either side of the beat the strip spans, and the Perfect window's half-width. */
+  setRange(reach: number, window: number): void;
+  setVisible(visible: boolean): void;
+}
+
+/** Where on a timing strip (0 left, 0.5 the beat, 1 right) a tap `offset` seconds out lands. */
+export function stripPosition(offset: number, reach: number): number {
+  if (!Number.isFinite(offset) || !(reach > 0)) return 0.5;
+  return Math.min(1, Math.max(0, 0.5 + offset / (2 * reach)));
+}
+
+/** Marks a timing strip keeps on screen at once. */
+const STRIP_MARKS = 12;
+
 export interface BannerOptions {
   /** CSS colour. Default white. */
   readonly color?: string;
@@ -172,6 +192,42 @@ export class Hud {
     setTimeout(() => {
       banner.remove();
     }, milliseconds);
+  }
+
+  /**
+   * Adds a strip under the readouts that marks how early or late each tap was against a
+   * beat, around a band for the Perfect window: for rhythm games, to see a habit of
+   * tapping early or late. Starts hidden.
+   */
+  timingStrip(): HudTimingStrip {
+    const strip = el('div', 'xp-timing');
+    const band = el('span', 'xp-timing-window');
+    strip.append(band, el('span', 'xp-timing-beat'), el('span', 'xp-timing-label', 'Early'), el('span', 'xp-timing-label xp-timing-late', 'Late'));
+    strip.hidden = true;
+    this.root.append(strip);
+    let reach = 0.3;
+    return {
+      mark(offset, color = '#ffffff') {
+        const mark = el('span', 'xp-timing-mark');
+        mark.style.left = `${(stripPosition(offset, reach) * 100).toFixed(1)}%`;
+        mark.style.background = color;
+        strip.append(mark);
+        const marks = strip.querySelectorAll('.xp-timing-mark');
+        if (marks.length > STRIP_MARKS) marks[0]?.remove();
+        setTimeout(() => {
+          mark.remove();
+        }, 4000);
+      },
+      setRange(nextReach, window) {
+        if (nextReach > 0) reach = nextReach;
+        const width = Math.min(1, Math.max(0, window / reach));
+        band.style.left = `${((0.5 - width / 2) * 100).toFixed(1)}%`;
+        band.style.width = `${(width * 100).toFixed(1)}%`;
+      },
+      setVisible(visible) {
+        strip.hidden = !visible;
+      },
+    };
   }
 
   /** Shows a teaching tip card low on the screen, or hides it with null. See `Experience.tip`. */

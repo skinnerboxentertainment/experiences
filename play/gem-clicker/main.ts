@@ -9,7 +9,7 @@ import {
   type BurstOptions,
   type PopupOptions,
 } from '../../engine/index.js';
-import { createBeams, createForceField, createNebula, createShockwave, createVignette, createWarp, gemShader, type Look } from './look.js';
+import { createApproachRing, createBeams, createForceField, createNebula, createShockwave, createVignette, createWarp, gemShader, type Look } from './look.js';
 import { createForceView } from './forces.js';
 import { TUNING } from './tuning.js';
 
@@ -281,6 +281,10 @@ const warp = createWarp(look);
 app.scene.add(warp);
 const vignette = createVignette();
 app.scene.add(vignette.mesh);
+/** Closes on the corner to tap, meeting it on the beat (Beat cues in Tuning). */
+const approachRing = createApproachRing();
+approachRing.mesh.visible = false;
+app.scene.add(approachRing.mesh);
 /**
  * A larger, unseen shape around the gem that taps are also tested against, so a tap that
  * just misses an edge or corner still counts. Kept out of the scene: it never draws.
@@ -304,14 +308,26 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.18';
+const VERSION = 'v0.19';
 const flow = app.flow({ title: 'Resonance', hint: 'Turn the gem until every corner meets its colour. Tap on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
 // tuned, slowing as it nears alignment and falling still at the lock.
 const hum = app.drone({ freq: HUM_HZ, beatHz: HUM_MAX_BEAT, volume: 0.3, cutoff: 700 });
+/** The state play was last in, to tell a fresh start from a resume. */
+let lastFlowState = flow.state;
+/** The next beat the count-in announces, and how many announcements are left. */
+let countBeat = 0;
+let countLeft = 0;
 flow.onChange(() => {
   if (!flow.playing) hum.set({ volume: tune.get('hum') ? 0.08 : 0, beatHz: 0 });
+  // A fresh start counts in: 3, 2, 1, Go, one per beat, so the tempo is caught first.
+  if (flow.playing && lastFlowState === 'title' && tune.get('countIn')) {
+    const now = app.musicTime();
+    countBeat = Math.ceil(app.beat.beatAt(now + 0.3));
+    countLeft = 4;
+  }
+  lastFlowState = flow.state;
 });
 
 /** Where the camera starts, and returns to on a double-tap. */
@@ -431,6 +447,8 @@ function thud(note: number, volume: number): void {
 const shards = app.hud.stat('Shards');
 const alignmentStat = app.hud.stat('Aligned');
 const resonanceMeter = app.hud.meter('Resonance');
+/** Each tap marked early or late (Beat cues in Tuning). */
+const timingStrip = app.hud.timingStrip();
 // Until play starts the frame loop sets nothing, so show the units from the outset.
 alignmentStat.set('0%');
 resonanceMeter.set(0);
@@ -860,6 +878,10 @@ controls.onTap((tap) => {
   const age = THREE.MathUtils.clamp((performance.now() - tap.downTime) / 1000, 0, 0.35);
   const timing = app.beat.nearest(app.musicTime() - age).offset;
   const offBeat = Math.abs(timing);
+  if (tune.get('timingStrip')) {
+    timingStrip.setRange(app.beat.period / 2, tune.get('beatWindow'));
+    timingStrip.mark(timing, offBeat <= tune.get('beatWindow') ? '#ffe066' : '#ffffff');
+  }
   const onBeat = offBeat <= tune.get('beatWindow') && heat < tune.get('calmHeat');
   const tier = aligned < 0.5 ? 'dull' : onBeat ? 'perfect' : 'good';
   // A run of Perfects builds a bonus; an off-beat tap halves it, a dull one ends it.
@@ -979,8 +1001,35 @@ controls.onTap((tap) => {
   else spin.add(torque);
 });
 
+/**
+ * The approach ring: over each beat it closes from wide to tight on the corner that most
+ * needs a tap, meeting it on the beat. With every corner home it closes on the whole gem.
+ */
+function updateApproach(worst: number, now: number): void {
+  const on = tune.get('approachRing') && flow.playing;
+  approachRing.mesh.visible = on;
+  if (!on) return;
+  // 1 just after a beat, falling to 0 as the next arrives.
+  const left = 1 - app.beat.phase(now);
+  const entry = ALIGNMENTS[worst];
+  if (entry) {
+    pointing(entry, approachRing.mesh.position).multiplyScalar(GEM);
+    approachRing.setRadius(0.28 + 1.2 * left);
+    approachRing.color.value.set(entry.color);
+  } else {
+    approachRing.mesh.position.copy(crystal.position);
+    approachRing.setRadius(GEM * (1.05 + 1.1 * left));
+    approachRing.color.value.set(overdrive > 0 ? 0xffe066 : 0xffffff);
+  }
+  approachRing.mesh.quaternion.copy(app.camera.quaternion);
+  // Fades in after each beat rather than popping, and is brightest as it closes.
+  approachRing.opacity.value = THREE.MathUtils.smoothstep(1 - left, 0, 0.2) * (0.35 + 0.65 * (1 - left));
+}
+
 /** Off-beat taps so far, to know when to teach the beat. */
 let offBeatTaps = 0;
+/** Whether the timing strip is on screen, so it is shown or hidden only on a change. */
+let stripShown = false;
 /** True once the player has turned the camera themselves. */
 let playerTurned = false;
 const viewNow = new THREE.Vector3();
@@ -1092,6 +1141,15 @@ app.onUpdate((dt) => {
   if (bpm !== app.beat.bpm) app.beat.setBpm(bpm, now);
   // With the visual beat pulse off, things that pulse hold steady at a middle level.
   const beat = tune.get('beatPulse') ? Math.exp(-6 * app.beat.phase(now)) : 0.4;
+  // A crisp flash on each beat, stronger on the first of every four, as the thump is.
+  const accent = Math.floor(app.beat.beatAt(now)) % 4 === 0 ? 1 : 0.6;
+  const flash = tune.get('beatFlash') ? Math.exp(-14 * app.beat.phase(now)) * accent : 0;
+  if (countLeft > 0 && now >= app.beat.timeOfBeat(countBeat)) {
+    const words = ['Go!', '1', '2', '3'];
+    app.hud.banner(words[countLeft - 1] ?? '', { color: countLeft === 1 ? '#ffe066' : '#ffffff', size: 56, milliseconds: Math.round(app.beat.period * 900) });
+    countLeft -= 1;
+    countBeat += 1;
+  }
   // Schedule each beat's thump a moment ahead on the audio clock, so it is heard exactly
   // on the beat: ahead by the output delay too, which on Bluetooth can be large.
   const nextBeat = Math.ceil(app.beat.beatAt(now));
@@ -1116,7 +1174,7 @@ app.onUpdate((dt) => {
   look.uTime.value = time;
   const od = look.uOverdrive.value;
   cageBeams.flow.value = THREE.MathUtils.smoothstep(intensity, 0.4, 0.9);
-  for (let i = 0; i < edgeEnds.count / 2; i++) cageBeams.setStrength(i, 0.22 + 0.5 * intensity + 0.3 * od);
+  for (let i = 0; i < edgeEnds.count / 2; i++) cageBeams.setStrength(i, 0.22 + 0.5 * intensity + 0.3 * od + 0.4 * flash);
   field.update(dt);
   const glowOn = tune.get('glow');
   gemHalo.visible = glowOn;
@@ -1179,11 +1237,13 @@ app.onUpdate((dt) => {
     const kick = kicks[index] ?? 0;
     const lit = (1 - wrong) ** 2;
     const nudge = index === worst ? 0.25 * pulse : 0;
-    socket.scale.setScalar(0.7 + lit * 0.7 + nudge + kick * 0.6);
-    socket.material.color.set(entry.color).multiplyScalar((0.3 + lit * 0.7) * (0.55 + 0.45 * intensity));
+    socket.scale.setScalar(0.7 + lit * 0.7 + nudge + kick * 0.6 + 0.15 * flash);
+    socket.material.color.set(entry.color).multiplyScalar((0.3 + lit * 0.7) * (0.55 + 0.45 * intensity) * (1 + 0.7 * flash));
     socketHalo.material.opacity = Math.min(0.55, lit * (0.1 + 0.7 * intensity) + kick * 0.4);
     socketHalo.scale.setScalar(0.8 + lit * intensity * 1.3 + kick + od * 0.4);
   });
+
+  updateApproach(worst, now);
 
   const rate = payout();
   save.data.shards += PAY * save.data.drones * rate * dt;
@@ -1202,6 +1262,11 @@ app.onUpdate((dt) => {
     resonanceMeter.setColor(locked ? '#c9a6ff' : '#7f6aa8');
   }
   teach();
+  const showStrip = tune.get('timingStrip') && flow.playing;
+  if (showStrip !== stripShown) {
+    timingStrip.setRange(app.beat.period / 2, tune.get('beatWindow'));
+    timingStrip.setVisible((stripShown = showStrip));
+  }
   realign.update({ action: time < realignAt ? `${Math.ceil(realignAt - time)}s` : 'Reset' });
   UPGRADES.forEach((upgrade, index) => {
     const owned = save.data[upgrade.field];
