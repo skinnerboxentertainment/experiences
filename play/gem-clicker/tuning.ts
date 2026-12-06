@@ -31,6 +31,7 @@ export const TUNING = defineOptions({
   magnet: { type: 'range', label: 'Lock magnet', group: 'Feel', default: 1.2, min: 0.2, max: 6, step: 0.2 },
   beatWindow: { type: 'range', label: 'Beat window (s)', group: 'Feel', default: 0.09, min: 0.04, max: 0.16, step: 0.01 },
   calmHeat: { type: 'range', label: 'Mash limit', group: 'Feel', default: 2.3, min: 1.5, max: 4, step: 0.1 },
+  freeCamera: { type: 'toggle', label: 'Free camera (no tilt limit)', group: 'Feel', default: true },
 
   // Flow
   coldStart: { type: 'toggle', label: 'Start out of true', group: 'Flow', default: true },
