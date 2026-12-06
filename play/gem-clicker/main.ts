@@ -194,7 +194,7 @@ const socketHalos = ALIGNMENTS.map((alignment, index) => {
  * shown only while the turnable shield is on, glowing while it is being turned.
  */
 const shieldPanels = (() => {
-  const faces = new THREE.OctahedronGeometry(CAGE * 1.04).toNonIndexed().getAttribute('position');
+  const faces = new THREE.OctahedronGeometry(CAGE * 1.04).getAttribute('position');
   const positions: number[] = [];
   const corner = new THREE.Vector3();
   const centre = new THREE.Vector3();
@@ -271,7 +271,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.13';
+const VERSION = 'v0.14';
 const flow = app.flow({ title: 'Resonance', hint: 'Tap the glowing corner on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -284,7 +284,9 @@ flow.onChange(() => {
 const controls = app.controls({
   move: 'none',
   look: 'drag',
-  hint: 'Tap a corner to turn it toward the socket of its colour',
+  hint: tune.get('shield')
+    ? 'Drag the cage to turn it; tap a corner to turn it toward its colour'
+    : 'Tap a corner to turn it toward the socket of its colour',
 });
 const rig = app.orbitRig({
   target: crystal.position,
@@ -604,10 +606,12 @@ const forceSwitches = () => ({
 const TIER_COLORS = { perfect: 0xffe066, good: 0xffffff, dull: 0x6b7080 } as const;
 
 /**
- * The turnable shield (Experimental in Tuning). A one-finger drag turns it like a ball
- * under the finger: through the middle it tilts, around the edge it rolls. It is heavy:
- * the drag winds up a dial that moves it in fixed clicks, and it swings after each
- * click at a pace set by its heaviness. It holds still during Overdrive.
+ * The turnable shield (Experimental in Tuning). A one-finger drag that starts on the
+ * shield takes hold of it and turns it like a ball under the finger: from the middle it
+ * tilts, from the ring just inside its edge it rolls. A drag that starts off the shield
+ * turns the camera as usual. The shield is heavy: the drag winds up a dial that moves it
+ * in fixed clicks, and it swings after each click at a pace set by its heaviness. It
+ * cannot be taken hold of during Overdrive.
  */
 const shieldTarget = new THREE.Quaternion();
 const shieldDetents = new Detents(0);
@@ -616,7 +620,6 @@ const worldTurn = new THREE.Quaternion();
 const shieldCentre = new THREE.Vector3();
 const shieldEdge = new THREE.Vector3();
 let shieldMovedSinceTap = false;
-let lastShieldDrag = -Infinity;
 /** How brightly the shield's segments glow, rising as it is turned. */
 let shieldGlow = 0;
 
@@ -631,24 +634,35 @@ function shieldArea(): { x: number; y: number; radius: number } {
   return { x, y, radius };
 }
 
-controls.onDrag((drag) => {
-  if (!tune.get('shield') || !flow.playing || overdrive > 0) return;
-  // A pause between drags is a new grip: forget any part-click left from the last one.
-  if (time - lastShieldDrag > 0.25) shieldDetents.release();
-  lastShieldDrag = time;
-  shieldDetents.step = THREE.MathUtils.degToRad(tune.get('shieldDetent'));
-  arcballDrag(drag.x - drag.dx, drag.y - drag.dy, drag.x, drag.y, shieldArea(), viewTurn);
-  const clicks = shieldDetents.add(viewToWorld(viewTurn, app.camera.quaternion, worldTurn));
-  for (const click of clicks) shieldTarget.premultiply(click).normalize();
-  shieldGlow = 1;
-  if (clicks.length > 0) {
-    shieldMovedSinceTap = true;
-    // Smooth turning (no click size) is silent; each detent ticks.
-    if (shieldDetents.step > 0) {
-      app.sound('click', { pitch: 0.8 + alignment() * 0.6, volume: 0.6 });
-      juice.vibrate(6);
+controls.onGrab({
+  hits(start) {
+    if (!tune.get('shield') || !flow.playing || overdrive > 0) return false;
+    const area = shieldArea();
+    return Math.hypot(start.x - area.x, start.y - area.y) <= area.radius;
+  },
+  move(drag) {
+    shieldDetents.step = THREE.MathUtils.degToRad(tune.get('shieldDetent'));
+    // The arcball is the shield less its roll ring: a drag on the ring, or once it has
+    // slid off the ball, rolls the shield about the line of sight.
+    const outline = shieldArea();
+    const ball = { ...outline, radius: outline.radius * (1 - tune.get('shieldRollRing')) };
+    arcballDrag(drag.x - drag.dx, drag.y - drag.dy, drag.x, drag.y, ball, viewTurn);
+    const clicks = shieldDetents.add(viewToWorld(viewTurn, app.camera.quaternion, worldTurn));
+    for (const click of clicks) shieldTarget.premultiply(click).normalize();
+    shieldGlow = 1;
+    if (clicks.length > 0) {
+      shieldMovedSinceTap = true;
+      // Smooth turning (no click size) is silent; each detent ticks.
+      if (shieldDetents.step > 0) {
+        app.sound('click', { pitch: 0.8 + alignment() * 0.6, volume: 0.6 });
+        juice.vibrate(6);
+      }
     }
-  }
+  },
+  end() {
+    // Letting go forgets any part-click: the next grip starts fresh.
+    shieldDetents.release();
+  },
 });
 
 function updateShield(dt: number): void {
@@ -937,7 +951,8 @@ app.onUpdate((dt) => {
   background.copy(COLD).lerp(WARM, intensity * 0.6 + od * 0.4);
   if (tune.get('orbit') && !app.reducedMotion) rig.yaw += dt * 0.25 * od;
   // With the turnable shield on, a drag turns the shield, so the camera only zooms.
-  rig.drive(tune.get('shield') ? { look: { x: 0, y: 0 }, zoom: controls.zoom } : controls);
+  // A drag that took hold of the shield never reaches the camera (see controls.onGrab).
+  rig.drive(controls);
   updateShield(dt);
 
   // Tethers and sockets: the worst corner pulses, to say "tap this one".
@@ -998,5 +1013,5 @@ app.start();
 
 // Lets a dev-server smoke test read game state from the console.
 if (import.meta.env.DEV) Object.assign(window, {
-    demo: { app, controls, rig, crystal, save, shop, spin, tune, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time }) },
+    demo: { app, controls, rig, crystal, shield, shieldArea, save, shop, spin, tune, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time }) },
   });

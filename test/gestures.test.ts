@@ -60,6 +60,24 @@ describe('GestureSurface', () => {
     expect(log).toEqual(['long 100,100']);
   });
 
+  it('with dragAfterLongPress, lets a press that has fired a long-press still drag', () => {
+    const { router, log } = setup({ dragAfterLongPress: true });
+    router.step(frame(0, raw('down', 1, 100, 100, 0)));
+    router.step(frame(500));
+    router.step(frame(600, raw('move', 1, 105, 100, 600)));
+    router.step(frame(616, raw('move', 1, 130, 100, 616), raw('up', 1, 130, 100, 632)));
+    expect(log).toEqual(['long 100,100', 'start 100,100', 'drag 30,0', 'end released']);
+  });
+
+  it('with dragAfterLongPress, fires no tap when a held press lifts without moving', () => {
+    const { router, log } = setup({ dragAfterLongPress: true });
+    router.step(frame(0, raw('down', 1, 100, 100, 0)));
+    router.step(frame(500));
+    router.step(frame(700, raw('up', 1, 100, 100, 700)));
+    router.step(frame(800, raw('down', 2, 100, 100, 800), raw('up', 2, 100, 100, 850)));
+    expect(log).toEqual(['long 100,100', 'tap 100,100 x1']);
+  });
+
   it('turns movement past the slop into a drag that loses none of the travel', () => {
     const { router, log } = setup();
     router.step(

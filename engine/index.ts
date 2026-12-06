@@ -27,6 +27,7 @@ export {
   type ButtonConfig,
   type ControlsConfig,
   type ControlsDeps,
+  type Grabber,
   type TouchControl,
 } from './controls.js';
 export {

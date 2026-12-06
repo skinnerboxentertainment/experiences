@@ -15,6 +15,7 @@ import {
   type ButtonState,
   type Gamepads,
   type GestureDrag,
+  type GestureDragEnd,
   type GesturePoint,
   type GestureTap,
   type Keyboard,
@@ -165,6 +166,19 @@ export interface ControlsDeps {
   readonly options: ControlOptions;
 }
 
+/**
+ * Something on screen that a drag can take hold of, rather than look around: see
+ * `Controls.onGrab`.
+ */
+export interface Grabber {
+  /** Whether a one-finger drag starting at this point takes hold of the thing. */
+  hits(start: GesturePoint): boolean;
+  /** Each movement of a drag that took hold. */
+  move(drag: GestureDrag): void;
+  /** The drag that took hold ended: the finger lifted, or a second finger arrived. */
+  end?(end: GestureDragEnd): void;
+}
+
 export interface TouchControl {
   readonly config: ButtonConfig;
   readonly button: ButtonLike & { read(): boolean };
@@ -192,6 +206,9 @@ export class Controls {
   private readonly tapListeners = new Set<(tap: GestureTap) => void>();
   private readonly longPressListeners = new Set<(point: GesturePoint) => void>();
   private readonly dragListeners = new Set<(drag: GestureDrag) => void>();
+  private readonly grabbers: Grabber[] = [];
+  /** The grabber holding the current drag, if one took it when it started. */
+  private grabbed: Grabber | null = null;
   private readonly cleanups: (() => void)[] = [];
   private readonly zoomIn: () => number;
   private readonly zoomOut: () => number;
@@ -260,6 +277,8 @@ export class Controls {
         ? new Joystick({ name: 'aim', zone: (pointer, view) => inCorner(pointer, view, actionSide()) })
         : null;
     const gestures = new GestureSurface({
+      // Press, hold, then drag still drags: a slow, deliberate grip is not lost.
+      dragAfterLongPress: true,
       onTap: (tap) => {
         this.tapped = true;
         for (const listener of [...this.tapListeners]) listener(tap);
@@ -267,12 +286,21 @@ export class Controls {
       onLongPress: (point) => {
         for (const listener of [...this.longPressListeners]) listener(point);
       },
+      onDragStart: (start) => {
+        this.grabbed = this.grabbers.find((grabber) => grabber.hits(start)) ?? null;
+      },
       onDrag: (drag) => {
-        if (lookMode === 'drag') {
+        if (this.grabbed) this.grabbed.move(drag);
+        else if (lookMode === 'drag') {
           this.dragX += drag.dx * DRAG_LOOK;
           this.dragY += drag.dy * DRAG_LOOK;
         }
         for (const listener of [...this.dragListeners]) listener(drag);
+      },
+      onDragEnd: (end) => {
+        const grabbed = this.grabbed;
+        this.grabbed = null;
+        grabbed?.end?.(end);
       },
       onPinch: (pinch) => {
         this.pendingZoom *= pinch.scale;
@@ -447,6 +475,27 @@ export class Controls {
     return () => {
       this.dragListeners.delete(listener);
     };
+  }
+
+  /**
+   * Lets a drag that starts on something move it instead of looking around, such as
+   * turning an object by dragging on it while a drag elsewhere still turns the camera.
+   * Grabbers are asked in the order they were added; the first whose `hits` accepts the
+   * drag's starting point holds it until it ends. Raw `onDrag` listeners still hear every
+   * drag. Returns a function that removes the grabber.
+   */
+  onGrab(grabber: Grabber): () => void {
+    this.grabbers.push(grabber);
+    return () => {
+      const index = this.grabbers.indexOf(grabber);
+      if (index >= 0) this.grabbers.splice(index, 1);
+      if (this.grabbed === grabber) this.grabbed = null;
+    };
+  }
+
+  /** True while a drag is held by a grabber (see `onGrab`). */
+  get grabbing(): boolean {
+    return this.grabbed !== null;
   }
 
   /** Adds zoom from another source, such as a mouse wheel. */

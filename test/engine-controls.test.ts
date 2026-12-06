@@ -120,6 +120,53 @@ describe('Controls', () => {
       expect(controls.look.x).toBeCloseTo(2.4 * DT);
     });
 
+    it('lets a drag that starts on a grabbed thing move it instead of looking', () => {
+      const { controls, step } = rig();
+      const moves: number[] = [];
+      let ended = 0;
+      // Only drags that start on the left half of the screen take hold.
+      controls.onGrab({ hits: (start) => start.x < 400, move: (drag) => moves.push(drag.dx), end: () => (ended += 1) });
+      step(0, raw('down', 1, 300, 100, 0), raw('move', 1, 360, 100, 8));
+      expect(controls.grabbing).toBe(true);
+      expect(controls.look).toEqual({ x: 0, y: 0 });
+      // It keeps hold even when the finger moves off the thing.
+      step(16, raw('move', 1, 460, 100, 16));
+      expect(controls.look).toEqual({ x: 0, y: 0 });
+      step(32, raw('up', 1, 460, 100, 32));
+      expect(moves).toEqual([60, 100]);
+      expect(ended).toBe(1);
+      expect(controls.grabbing).toBe(false);
+    });
+
+    it('still takes hold when the finger rests before it moves', () => {
+      const { controls, step } = rig();
+      const moves: number[] = [];
+      controls.onGrab({ hits: () => true, move: (drag) => moves.push(drag.dx) });
+      step(0, raw('down', 1, 300, 100, 0));
+      step(700);
+      step(716, raw('move', 1, 330, 100, 716));
+      expect(controls.grabbing).toBe(true);
+      expect(moves).toEqual([30]);
+    });
+
+    it('looks around with a drag that starts off every grabber', () => {
+      const { controls, step } = rig();
+      const moves: number[] = [];
+      controls.onGrab({ hits: (start) => start.x < 400, move: (drag) => moves.push(drag.dx) });
+      step(0, raw('down', 1, 500, 100, 0), raw('move', 1, 560, 100, 8));
+      expect(controls.grabbing).toBe(false);
+      expect(controls.look.x).toBeCloseTo(60 * 0.006);
+      expect(moves).toEqual([]);
+    });
+
+    it('stops grabbing once the grabber is removed', () => {
+      const { controls, step } = rig();
+      const remove = controls.onGrab({ hits: () => true, move: () => undefined });
+      remove();
+      step(0, raw('down', 1, 300, 100, 0), raw('move', 1, 360, 100, 8));
+      expect(controls.look.x).toBeCloseTo(60 * 0.006);
+    });
+
     it('ignores drags when look is none, but still reports them to drag listeners', () => {
       const { controls, step } = rig({ look: 'none' });
       const drags: number[] = [];

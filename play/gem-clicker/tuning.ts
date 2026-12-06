@@ -72,6 +72,7 @@ export const TUNING = defineOptions({
   shield: { type: 'toggle', label: 'Turnable shield (drag)', group: 'Experimental', default: false },
   shieldDetent: { type: 'range', label: 'Shield click (degrees, 0 smooth)', group: 'Experimental', default: 15, min: 0, max: 45, step: 5 },
   shieldWeight: { type: 'range', label: 'Shield heaviness', group: 'Experimental', default: 0.5, min: 0, max: 1, step: 0.1 },
+  shieldRollRing: { type: 'range', label: 'Shield roll ring (share of radius)', group: 'Experimental', default: 0.2, min: 0, max: 0.5, step: 0.05 },
   shieldLock: { type: 'toggle', label: 'Shield alone can lock', group: 'Experimental', default: false },
 
   // Debug
