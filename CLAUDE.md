@@ -1,7 +1,7 @@
 # Experiences
 
 A static site of small three.js experiences built for phones first. Every push to `main`
-runs `npm run check` (which includes a 180 KB per-page download limit) and the render
+runs `npm run check` (which includes a 360 KB per-page download limit) and the render
 check, and if both pass, deploys the whole site to GitHub Pages:
 
 - Gallery: https://skinnerboxentertainment.github.io/experiences/
@@ -57,7 +57,7 @@ Nothing else needs editing: the build and the gallery discover the new folder.
   `version` to `app.flow`; raise it in each pull request that changes how the experience
   looks or plays, so a reload on the phone shows whether the new build arrived.
 - **Stay under the size limit.** `npm run check` fails if a page downloads more than
-  180 KB of gzipped JavaScript. Load anything large (a physics engine, models) with a
+  360 KB of gzipped JavaScript. Load anything large (a physics engine, models) with a
   dynamic `import()` only in the experience that needs it.
 - **Phones first.** Design for a thumb on a touchscreen, in portrait or landscape, on a
   mobile connection. Keyboard and controller come free from the control scheme; never
