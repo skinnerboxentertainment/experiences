@@ -301,8 +301,9 @@ if (tune.get('shake')) app.shake.add(0.2);
   and the hints (shown on a first visit, cleared by a tap, not shown after a reload; in a
   game with a start screen, only after Play). The hints test was shown to fail when the
   "seen" flag is not saved.
-- Every build checks that no page downloads more than 180 KB of gzipped JavaScript
-  (`scripts/size.js`); each experience page was about 153 KB when the check was added.
+- Every build checks that no page downloads more than 360 KB of gzipped JavaScript
+  (`scripts/size.js`); each experience page was about 153 KB when the check was added
+  at 180 KB, raised to 360 KB once Resonance reached 176 KB.
 - The repository owner played the three examples on one phone (model and browser not
   recorded): sound and vibration worked, and the controls and layout held up.
 

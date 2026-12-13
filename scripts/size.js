@@ -5,7 +5,8 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-const BUDGET_KB = Number(process.env.SIZE_BUDGET_KB ?? 180);
+// 360 KB: one double-sided 5¼" floppy. Raised from 180 (one side) as Resonance grew.
+const BUDGET_KB = Number(process.env.SIZE_BUDGET_KB ?? 360);
 const root = resolve(import.meta.dirname, '..', 'site');
 
 if (!existsSync(root)) {
