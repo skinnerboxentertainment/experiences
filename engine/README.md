@@ -122,6 +122,9 @@ app.bell(440, { inharmonicity: 0, sustain: 1 });   // a pure, ringing singing bo
 app.bell(330, { inharmonicity: 1, sustain: 0 }, { when: app.audio.now + 0.1 }); // dull clang, later
 const hum = app.drone({ freq: 110, beatHz: 6, volume: 0.3, cutoff: 600 }); // held, beating tone
 hum.set({ beatHz: 0 });                            // glides; 0 is a still, in-tune unison
+const body = app.resonator({ freq: 440, decay: 0.15, volume: 0.4 }); // a struck body that rings on
+body.strike(1);                                    // each strike adds to what is still ringing
+body.set({ decay: 0.3 });                          // ring longer; the ring carries on, gliding
 app.beat.setBpm(100, app.musicTime());             // the beat quickens without jumping
 const onBeat = 1 - app.beat.phase(app.musicTime()); // 1 on the beat, falling to 0
 ```

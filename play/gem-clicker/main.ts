@@ -339,7 +339,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.20.1';
+const VERSION = 'v0.21';
 const flow = app.flow({ title: 'Resonance', hint: 'Turn the gem until every corner meets its colour. Tap on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -472,6 +472,43 @@ function chime(notes: readonly number[], gap: number, volume = 1, at = app.audio
   });
 }
 
+/**
+ * The resonating gem: each corner is a ringing body tuned to its own note, so a tap
+ * strikes something already sounding and successive taps build on one another, like
+ * striking the same bowl again. Out of true the ring is short and dull; as the gem
+ * aligns it lengthens and opens, so alignment can be heard. (Resonating gem, in Tuning.)
+ */
+const bodies = ALIGNMENTS.map((entry) => app.resonator({ freq: A4 * semitones(entry.note), decay: 0.06, volume: 0 }));
+const bodyState = { decay: 0, volume: -1, key: 0 };
+/** How the bell is weighed against the ringing body. */
+function bellLevel(): number {
+  return tune.get('gemRing') === 'body' ? 0.5 : 1;
+}
+function ringVolume(): number {
+  const mode = tune.get('gemRing');
+  return mode === 'off' ? 0 : (mode === 'body' ? 0.55 : 0.25) * tune.get('ringLevel');
+}
+/** Strikes the ringing body of one corner (by index), or of every corner. */
+function strikeBody(index: number | 'all', strength: number, when?: number): void {
+  if (tune.get('gemRing') === 'off') return;
+  // All six together would be six times as loud: each takes a share.
+  if (index === 'all') for (const body of bodies) body.strike(strength * 0.25, when);
+  else bodies[index]?.strike(strength, when);
+}
+/** Glides the bodies' ring, pitch and level with play; only when something changed. */
+function tuneBodies(aligned: number): void {
+  const decay = overdrive > 0 ? 0.3 : THREE.MathUtils.lerp(0.06, 0.25, THREE.MathUtils.smoothstep(aligned, 0.5, 0.95));
+  const volume = ringVolume();
+  const k = key();
+  if (Math.abs(decay - bodyState.decay) < 0.005 && volume === bodyState.volume && k === bodyState.key) return;
+  const retune = k !== bodyState.key;
+  Object.assign(bodyState, { decay, volume, key: k });
+  bodies.forEach((body, index) => {
+    const note = ALIGNMENTS[index]?.note ?? 0;
+    body.set(retune ? { decay, volume, freq: A4 * semitones(k + note) } : { decay, volume });
+  });
+}
+
 /** A short, flat, damped strike: the sound of something not quite working. */
 function thud(note: number, volume: number): void {
   app.bell(A4 * semitones(key() + note - 0.5), DULL, { volume });
@@ -480,6 +517,24 @@ function thud(note: number, volume: number): void {
 const shards = app.hud.stat('Shards');
 const alignmentStat = app.hud.stat('Aligned');
 const resonanceMeter = app.hud.meter('Resonance');
+/** Frame times, for checking cost on a phone (Debug in Tuning; read once at load). */
+const frameStat = tune.get('frameReadout') ? app.hud.stat('Frame ms') : null;
+const frameTimes: number[] = [];
+let lastFrameAt = 0;
+let frameShownAt = 0;
+function readFrames(): void {
+  if (!frameStat) return;
+  const nowMs = performance.now();
+  if (lastFrameAt > 0) frameTimes.push(nowMs - lastFrameAt);
+  lastFrameAt = nowMs;
+  if (frameTimes.length > 120) frameTimes.shift();
+  if (nowMs - frameShownAt < 500 || frameTimes.length < 10) return;
+  frameShownAt = nowMs;
+  const sorted = [...frameTimes].sort((a, b) => a - b);
+  const at = (share: number): number => Math.round(sorted[Math.floor(share * (sorted.length - 1))] ?? 0);
+  // The typical frame and the slow one in twenty: 17 means 60 a second.
+  frameStat.set(`${at(0.5)} / ${at(0.95)}`);
+}
 /** Each tap marked early or late (Beat cues in Tuning). */
 const timingStrip = app.hud.timingStrip();
 // Until play starts the frame loop sets nothing, so show the units from the outset.
@@ -669,6 +724,8 @@ function lockIn(): void {
   freeze = 0;
   snapFrom.copy(crystal.quaternion);
   snap = 0;
+  // The whole gem rings as it clicks home.
+  strikeBody('all', 0.8);
   if (encoreUntil > 0) {
     // Caught the flung gem in time: the chain goes on, a step higher.
     encoreUntil = 0;
@@ -735,6 +792,7 @@ function primeOverdrive(): void {
 
 function overdriveSounds(at: number): void {
   chime(chord('overdrive'), 0.05, 1, at);
+  strikeBody('all', 1, at);
   app.sound('powerup', { when: at });
 }
 
@@ -1011,7 +1069,7 @@ controls.onTap((tap) => {
   // Misaligned taps ring flat, always the same way, so "off" can be heard and learned.
   const sour = -(1 - aligned) * 0.7;
   const freq = A4 * semitones(key() + climbed + sour + (Math.random() - 0.5) * 0.08);
-  const volume = 0.85 + Math.random() * 0.15;
+  const volume = (0.85 + Math.random() * 0.15) * bellLevel();
   // The bowl itself follows play: clangy and damped when cold, pure and ringing when hot.
   const tone = { inharmonicity: 1 - intensity, sustain: 0.2 + 0.8 * intensity };
   kicks[index] = 1;
@@ -1023,9 +1081,13 @@ controls.onTap((tap) => {
   }
   if (tier === 'perfect') app.dismissTip('beat');
 
+  // The corner's body rings: firmly for a Perfect, less for an off-beat tap, a little
+  // even for a dull one, so every touch sounds like touching the same object.
+  strikeBody(index, tier === 'perfect' ? 1 : tier === 'good' ? 0.7 : 0.45);
+
   if (tier === 'dull') {
     // Barely registers: a quiet, dull strike, grey text, a small wobble.
-    app.bell(freq, DULL, { volume: 0.45 });
+    app.bell(freq, DULL, { volume: 0.45 * bellLevel() });
     juice.popup(`+${shown}`, hit.point, { color: '#6b7080', size: 15 });
     juice.squash(0.92, 1.08, 0.2);
     spin.add(torque);
@@ -1178,6 +1240,7 @@ app.onUpdate((dt) => {
   // Unless the shield is allowed to, only a tap completes a lock: turning the shield
   // brings the sockets close, and the player's taps finish the job.
   const lockable = !shieldMovedSinceTap || tune.get('shieldLock');
+  tuneBodies(aligned);
   if (!locked && lockable && aligned >= LOCK_AT && spin.length() < 0.8) lockIn();
   else if (locked && aligned < UNLOCK_AT) unlock();
   if (locked && snap < 1) {
@@ -1359,6 +1422,7 @@ app.onUpdate((dt) => {
     resonanceMeter.setColor(locked ? '#c9a6ff' : '#7f6aa8');
   }
   teach();
+  readFrames();
   const showStrip = tune.get('timingStrip') && flow.playing;
   if (showStrip !== stripShown) {
     timingStrip.setRange(app.beat.period / 2, tune.get('beatWindow'));

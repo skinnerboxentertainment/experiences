@@ -82,6 +82,18 @@ export const TUNING = defineOptions({
   orbit: { type: 'toggle', label: 'Overdrive camera orbit', group: 'Juice', default: true },
   hum: { type: 'toggle', label: 'Tuning hum', group: 'Juice', default: true },
   beatThump: { type: 'toggle', label: 'Beat thump', group: 'Juice', default: true },
+  gemRing: {
+    type: 'choice',
+    label: 'Resonating gem',
+    group: 'Juice',
+    default: 'tail',
+    choices: [
+      { value: 'tail', label: 'Bell with a ringing tail' },
+      { value: 'body', label: 'Ringing body, softer bell' },
+      { value: 'off', label: 'Off (bell only)' },
+    ],
+  },
+  ringLevel: { type: 'range', label: 'Resonating gem volume', group: 'Juice', default: 1, min: 0, max: 2, step: 0.1 },
   shimmer: { type: 'toggle', label: 'Shimmer and sparkle sounds', group: 'Juice', default: true },
   haptics: { type: 'toggle', label: 'Haptics', group: 'Juice', default: true },
 
@@ -99,6 +111,7 @@ export const TUNING = defineOptions({
   shieldLock: { type: 'toggle', label: 'Shield alone can lock', group: 'Experimental', default: false },
 
   // Debug
+  frameReadout: { type: 'toggle', label: 'Frame time readout (on reload)', group: 'Debug', default: false },
   forceArrows: { type: 'toggle', label: 'Tap force arrows', group: 'Debug', default: false },
   spinAxis: { type: 'toggle', label: 'Spin axis', group: 'Debug', default: false },
   tapDots: { type: 'toggle', label: 'Tap marks on the gem', group: 'Debug', default: false },

@@ -76,7 +76,7 @@ class FakeContext {
   }
 
   createBiquadFilter() {
-    return node('filter', { type: 'lowpass', frequency: param() });
+    return node('filter', { type: 'lowpass', frequency: param(), Q: param() });
   }
 
   createBuffer(_channels: number, length: number) {
@@ -345,5 +345,45 @@ describe('Audio', () => {
     audio.tick();
     expect(context.log.filter((entry) => entry.startsWith('note'))).toHaveLength(count);
     audio.dispose();
+  });
+});
+
+describe('Audio.resonator', () => {
+  it('builds its modes once sound is unlocked, and a strike rings them', () => {
+    const { audio, context } = rig();
+    const body = audio.resonator({ freq: 440, decay: 0.2, volume: 0.5 });
+    body.strike(1);
+    expect(context.sources).toHaveLength(0);
+    audio.unlock();
+    body.strike(1);
+    expect(context.sources).toHaveLength(1);
+    const source = context.sources[0];
+    // The click feeds a gain that fans out to one bandpass filter per mode.
+    const level = source?.to[0] as unknown as FakeNode;
+    expect(level.kind).toBe('gain');
+    expect(level.to.map((target) => target.kind)).toEqual(['filter', 'filter', 'filter']);
+    expect((level.to[0] as unknown as { frequency: { value: number } }).frequency.value).toBe(440);
+  });
+
+  it('bounds what strikes piling up at once can add', () => {
+    const { audio, context } = rig();
+    audio.unlock();
+    const body = audio.resonator({ freq: 440, decay: 0.2, volume: 0.5 });
+    for (let i = 0; i < 6; i++) body.strike(1);
+    // 1 + 1 + 0.5 reaches the budget; the rest are dropped until the ring dies down.
+    expect(context.sources).toHaveLength(3);
+    context.currentTime = 2;
+    body.strike(1);
+    expect(context.sources).toHaveLength(4);
+  });
+
+  it('glides to a new pitch with the ringing carrying on', () => {
+    const { audio, context } = rig();
+    audio.unlock();
+    const body = audio.resonator({ freq: 440, decay: 0.2, volume: 0.5 });
+    body.strike(1);
+    body.set({ freq: 880 });
+    const level = context.sources[0]?.to[0] as unknown as FakeNode;
+    expect((level.to[0] as unknown as { frequency: { value: number } }).frequency.value).toBe(880);
   });
 });
