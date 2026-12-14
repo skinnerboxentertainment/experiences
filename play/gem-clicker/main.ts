@@ -59,11 +59,36 @@ const LADDER = [0, 2, 4, 5, 7, 9, 10];
 const semitones = (n: number): number => 2 ** (n / 12);
 /** A4: corner notes and chimes are counted in semitones from here. */
 const A4 = 440;
-/** Semitones each Encore in a chain lifts the music: up a tone, then to the fourth and fifth. */
+/**
+ * How an Encore chain lifts the music (Tuning, Flow). `key` moves the whole piece up a
+ * tone, then to the fourth and fifth; `octave` keeps the key and adds higher voices to
+ * each strike; `relative` keeps the same notes but turns the harmony to C major, the
+ * relative major, so it brightens without any note leaving the scale.
+ */
+type Lift = 'key' | 'octave' | 'relative' | 'off';
+function lift(): Lift {
+  return encore > 0 ? tune.get('encoreLift') : 'off';
+}
+/** Semitones each Encore in a chain moves the key, when Encores change key. */
 const ENCORE_LIFT = [0, 2, 5, 7];
-/** Semitones the whole piece is lifted by right now (Encores lift the key, in Tuning). */
+/** Semitones the whole piece is lifted by right now. */
 function key(): number {
-  return tune.get('encoreKey') ? (ENCORE_LIFT[Math.min(encore, ENCORE_LIFT.length - 1)] ?? 0) : 0;
+  return lift() === 'key' ? (ENCORE_LIFT[Math.min(encore, ENCORE_LIFT.length - 1)] ?? 0) : 0;
+}
+/** Semitones the hum's home note sits above A: C, a minor third up, once turned to the major. */
+function humRoot(): number {
+  return key() + (lift() === 'relative' ? 3 : 0);
+}
+/**
+ * The chords the game answers with, in A minor; turned to the major they are built on C
+ * from the same five notes (C, E, G with A and D), so nothing sounds out of key.
+ */
+const CHORDS = {
+  lock: { minor: [0, 7, 12, 15], major: [3, 10, 15, 19] },
+  overdrive: { minor: [0, 3, 7, 12, 15, 19, 24], major: [3, 7, 10, 15, 19, 22, 27] },
+} as const;
+function chord(name: keyof typeof CHORDS): readonly number[] {
+  return CHORDS[name][lift() === 'relative' ? 'major' : 'minor'];
 }
 /** A pure, ringing bowl, for chimes and rewards. */
 const PURE = { inharmonicity: 0, sustain: 1 };
@@ -314,7 +339,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.20';
+const VERSION = 'v0.20.1';
 const flow = app.flow({ title: 'Resonance', hint: 'Turn the gem until every corner meets its colour. Tap on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -441,7 +466,9 @@ function heardAt(musicSeconds: number): number {
 function chime(notes: readonly number[], gap: number, volume = 1, at = app.audio.now): void {
   const start = at;
   notes.forEach((note, index) => {
-    app.bell(A4 * semitones(key() + note), PURE, { volume: volume * 0.8, when: start + index * gap });
+    const freq = A4 * semitones(key() + note);
+    app.bell(freq, PURE, { volume: volume * 0.8, when: start + index * gap });
+    if (lift() === 'octave') app.bell(freq * 2, PURE, { volume: volume * 0.35, when: start + index * gap });
   });
 }
 
@@ -599,7 +626,8 @@ function alignment(): number {
 }
 
 function multiplier(): number {
-  return overdrive > 0 ? 3 + encore : locked ? 2 : 1;
+  // Overdrive's rate is earned the moment Resonance fills; only its show waits for the bar.
+  return overdrive > 0 || dropAt > 0 ? 3 + encore : locked ? 2 : 1;
 }
 
 function payout(): number {
@@ -649,7 +677,10 @@ function lockIn(): void {
     quarter = 2;
     // Each Encore starts the run one place higher up the scale.
     // Played in the new key: each Encore lifts the music (or, with that off, the run).
-    chime([0, 2, 4, 5, 7].map((step) => scaleUp(0, step + (tune.get('encoreKey') ? 0 : encore))), 0.045, 0.9);
+    // Played after the lift has moved: in the new key, the new voicing or around C. With
+    // no lift, the run itself climbs a step for each Encore.
+    const home = lift() === 'relative' ? 3 : 0;
+    chime([0, 2, 4, 5, 7].map((step) => scaleUp(home, step + (lift() === 'off' ? encore : 0))), 0.045, 0.9);
     burstSockets(20, 4);
     ringOut(crystal.position, 0xffe066, 8);
     announce(`ENCORE x${3 + encore}`, '#ffe066', 34);
@@ -658,7 +689,7 @@ function lockIn(): void {
     save.save();
     return;
   }
-  chime([0, 7, 12, 15], 0.05, 0.8);
+  chime(chord('lock'), 0.05, 0.8);
   // The answering chord lands on the next beat, so the lock sounds part of the music.
   app.sound('success', { when: heardAt(nextBeatTime()) });
   burstSockets(14, 2.5);
@@ -703,7 +734,7 @@ function primeOverdrive(): void {
 }
 
 function overdriveSounds(at: number): void {
-  chime([0, 3, 7, 12, 15, 19, 24], 0.05, 1, at);
+  chime(chord('overdrive'), 0.05, 1, at);
   app.sound('powerup', { when: at });
 }
 
@@ -1002,6 +1033,11 @@ controls.onTap((tap) => {
   }
 
   app.bell(freq, tone, { volume });
+  // Encores voicing upward: an octave above, then a twelfth too, as the chain goes on.
+  if (lift() === 'octave') {
+    app.bell(freq * 2, PURE, { volume: volume * 0.45 });
+    if (encore >= 2) app.bell(freq * 3, PURE, { volume: volume * 0.25 });
+  }
   // The hotter the play, the more shimmer each tap carries: a pure octave above.
   if (intensity > 0.5 && tune.get('shimmer')) app.bell(freq * 2, PURE, { volume: (intensity - 0.5) * 0.9 });
   if (overdrive > 0) chime([scaleUp(climbed, 3), scaleUp(climbed, 5)], 0.045, 0.5);
@@ -1202,6 +1238,10 @@ app.onUpdate((dt) => {
   if (nextBeat !== pulsedBeat && app.beat.timeOfBeat(nextBeat) - now < 0.1 + (app.audio.now - now)) {
     pulsedBeat = nextBeat;
     const hushed = dropAt > 0 && tune.get('hushBeat') && nextBeat === dropBeat - 1;
+    if (hushed && tune.get('beatThump') && tune.get('hushGuide')) {
+      // One soft tick keeps the count through the silence, for players still learning it.
+      app.sound(TICK, { volume: 0.3, when: heardAt(app.beat.timeOfBeat(nextBeat)) });
+    }
     if (tune.get('beatThump') && !hushed) {
       const when = heardAt(app.beat.timeOfBeat(nextBeat));
       const accent = nextBeat % 4 === 0;
@@ -1219,7 +1259,7 @@ app.onUpdate((dt) => {
   // The hum: beating with how far out of true the gem is, opening up with intensity.
   const outOfTrue = 1 - THREE.MathUtils.clamp((aligned - 0.4) / (LOCK_AT - 0.4), 0, 1);
   hum.set({
-    freq: HUM_HZ * semitones(key()),
+    freq: HUM_HZ * semitones(humRoot()),
     beatHz: locked || overdrive > 0 ? 0 : HUM_MAX_BEAT * outOfTrue ** 1.5,
     cutoff: 700 + 2000 * intensity ** 2,
     volume: tune.get('hum') ? (0.22 + 0.2 * intensity) * (1 - 0.92 * hush) : 0,
@@ -1309,7 +1349,7 @@ app.onUpdate((dt) => {
     resonanceMeter.setColor('#ffd24d');
   } else if (dropAt > 0) {
     const beatsLeft = Math.max(0, Math.ceil(dropBeat - app.beat.beatAt(app.musicTime())));
-    resonanceMeter.set(1, beatsLeft > 0 ? `Ready ${beatsLeft}` : 'Drop');
+    resonanceMeter.set(1, beatsLeft > 0 ? `x${multiplier()} in ${beatsLeft}` : 'Drop');
     resonanceMeter.setColor('#ffe066');
   } else if (encoreUntil > 0) {
     resonanceMeter.set((encoreUntil - time) / tune.get('encoreWindow'), `Catch ${Math.ceil(encoreUntil - time)}s`);
