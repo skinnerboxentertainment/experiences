@@ -59,6 +59,12 @@ const LADDER = [0, 2, 4, 5, 7, 9, 10];
 const semitones = (n: number): number => 2 ** (n / 12);
 /** A4: corner notes and chimes are counted in semitones from here. */
 const A4 = 440;
+/** Semitones each Encore in a chain lifts the music: up a tone, then to the fourth and fifth. */
+const ENCORE_LIFT = [0, 2, 5, 7];
+/** Semitones the whole piece is lifted by right now (Encores lift the key, in Tuning). */
+function key(): number {
+  return tune.get('encoreKey') ? (ENCORE_LIFT[Math.min(encore, ENCORE_LIFT.length - 1)] ?? 0) : 0;
+}
 /** A pure, ringing bowl, for chimes and rewards. */
 const PURE = { inharmonicity: 0, sustain: 1 };
 /** A dull, clanging strike, for taps that barely register. */
@@ -308,7 +314,7 @@ function ringOut(at: THREE.Vector3, color: number, size: number): void {
 }
 
 /** Raise with every feature shipped; the title screen shows it beside the build time. */
-const VERSION = 'v0.19';
+const VERSION = 'v0.20';
 const flow = app.flow({ title: 'Resonance', hint: 'Turn the gem until every corner meets its colour. Tap on the beat', score: false, version: VERSION });
 
 // The cage hums. While the gem is out of true its two voices beat like a string being
@@ -432,16 +438,16 @@ function heardAt(musicSeconds: number): number {
 }
 
 /** Rings notes (semitones from A4) one after another on the audio clock, so they stay even. */
-function chime(notes: readonly number[], gap: number, volume = 1): void {
-  const start = app.audio.now;
+function chime(notes: readonly number[], gap: number, volume = 1, at = app.audio.now): void {
+  const start = at;
   notes.forEach((note, index) => {
-    app.bell(A4 * semitones(note), PURE, { volume: volume * 0.8, when: start + index * gap });
+    app.bell(A4 * semitones(key() + note), PURE, { volume: volume * 0.8, when: start + index * gap });
   });
 }
 
 /** A short, flat, damped strike: the sound of something not quite working. */
 function thud(note: number, volume: number): void {
-  app.bell(A4 * semitones(note - 0.5), DULL, { volume });
+  app.bell(A4 * semitones(key() + note - 0.5), DULL, { volume });
 }
 
 const shards = app.hud.stat('Shards');
@@ -539,6 +545,7 @@ const startOver = shop.item({
     heat = 0;
     encore = 0;
     encoreUntil = 0;
+    dropAt = 0;
     realignAt = 0;
     freeze = 0;
     snap = 1;
@@ -564,6 +571,12 @@ let time = 0;
 let encore = 0;
 /** Game time by which a flung gem must lock again for an Encore; 0 when not waiting. */
 let encoreUntil = 0;
+/** Music time at which Overdrive drops, while waiting for the bar; 0 when not waiting. */
+let dropAt = 0;
+/** The beat Overdrive drops on: the first of a bar. */
+let dropBeat = 0;
+/** 0 to 1: how far into the hushed beat before the drop the world has gone quiet and dark. */
+let hush = 0;
 /** The last beat a pulse was scheduled for. */
 let pulsedBeat = -1;
 /** 0 to 1; fills while locked, and at 1 sets off Overdrive. */
@@ -635,7 +648,8 @@ function lockIn(): void {
     resonance = 0.5;
     quarter = 2;
     // Each Encore starts the run one place higher up the scale.
-    chime([0, 2, 4, 5, 7].map((step) => scaleUp(0, step + encore)), 0.045, 0.9);
+    // Played in the new key: each Encore lifts the music (or, with that off, the run).
+    chime([0, 2, 4, 5, 7].map((step) => scaleUp(0, step + (tune.get('encoreKey') ? 0 : encore))), 0.045, 0.9);
     burstSockets(20, 4);
     ringOut(crystal.position, 0xffe066, 8);
     announce(`ENCORE x${3 + encore}`, '#ffe066', 34);
@@ -667,12 +681,40 @@ function unlock(): void {
   juice.vibrate([40, 30, 40]);
 }
 
-function startOverdrive(): void {
+/**
+ * Resonance is full. Rather than burst at once, Overdrive waits for the first beat of the
+ * next bar, so it lands as part of the music; the beat before it goes quiet and dark (the
+ * hush), and the drop hits out of the silence. Its sounds are booked on the audio clock
+ * now, so they arrive exactly on the beat however late the frame that shows it.
+ */
+function primeOverdrive(): void {
+  if (!tune.get('overdriveOnBar')) {
+    startOverdrive(true);
+    return;
+  }
+  const now = app.musicTime();
+  // The hushed beat must still be ahead of the thump already booked for the next beat.
+  const firstFree = Math.ceil(app.beat.beatAt(now + 0.15 + (app.audio.now - now)));
+  dropBeat = Math.ceil((firstFree + 1) / 4) * 4;
+  dropAt = app.beat.timeOfBeat(dropBeat);
+  overdriveSounds(heardAt(dropAt));
+  announce('Resonance full', '#ffe066', 24);
+  kicks.fill(1);
+}
+
+function overdriveSounds(at: number): void {
+  chime([0, 3, 7, 12, 15, 19, 24], 0.05, 1, at);
+  app.sound('powerup', { when: at });
+}
+
+function startOverdrive(withSound: boolean): void {
+  // Overdrive's faster tempo starts exactly on the drop beat, not on the frame that saw it.
+  if (dropAt > 0) app.beat.setBpm(tune.get('overdriveBpm'), dropAt);
+  dropAt = 0;
   overdrive = tune.get('overdrive');
   save.data.overdrives += 1;
   save.save();
-  chime([0, 3, 7, 12, 15, 19, 24], 0.05);
-  app.sound('powerup');
+  if (withSound) overdriveSounds(app.audio.now);
   burstSockets(30, 5);
   juice.burst(crystal.position, { color: 0xffffff, count: 60, speed: 8, life: 0.8 });
   ringOut(crystal.position, 0xffe066, 10);
@@ -937,7 +979,7 @@ controls.onTap((tap) => {
   const step = climbed - corner.note;
   // Misaligned taps ring flat, always the same way, so "off" can be heard and learned.
   const sour = -(1 - aligned) * 0.7;
-  const freq = A4 * semitones(climbed + sour + (Math.random() - 0.5) * 0.08);
+  const freq = A4 * semitones(key() + climbed + sour + (Math.random() - 0.5) * 0.08);
   const volume = 0.85 + Math.random() * 0.15;
   // The bowl itself follows play: clangy and damped when cold, pure and ringing when hot.
   const tone = { inharmonicity: 1 - intensity, sustain: 0.2 + 0.8 * intensity };
@@ -1019,7 +1061,7 @@ function updateApproach(worst: number, now: number): void {
   } else {
     approachRing.mesh.position.copy(crystal.position);
     approachRing.setRadius(GEM * (1.05 + 1.1 * left));
-    approachRing.color.value.set(overdrive > 0 ? 0xffe066 : 0xffffff);
+    approachRing.color.value.set(overdrive > 0 || dropAt > 0 ? 0xffe066 : 0xffffff);
   }
   approachRing.mesh.quaternion.copy(app.camera.quaternion);
   // Fades in after each beat rather than popping, and is brightest as it closes.
@@ -1124,7 +1166,11 @@ app.onUpdate((dt) => {
       kicks.fill(0.6);
     }
     quarter = reached;
-    if (resonance >= 1) startOverdrive();
+    if (dropAt > 0) {
+      // Committed: full, and waiting for the bar, whatever happens to the lock meanwhile.
+      resonance = 1;
+      if (app.musicTime() >= dropAt) startOverdrive(false);
+    } else if (resonance >= 1) primeOverdrive();
   }
 
   // Intensity: the single measure of how well it is going, which the whole world follows.
@@ -1155,7 +1201,8 @@ app.onUpdate((dt) => {
   const nextBeat = Math.ceil(app.beat.beatAt(now));
   if (nextBeat !== pulsedBeat && app.beat.timeOfBeat(nextBeat) - now < 0.1 + (app.audio.now - now)) {
     pulsedBeat = nextBeat;
-    if (tune.get('beatThump')) {
+    const hushed = dropAt > 0 && tune.get('hushBeat') && nextBeat === dropBeat - 1;
+    if (tune.get('beatThump') && !hushed) {
       const when = heardAt(app.beat.timeOfBeat(nextBeat));
       const accent = nextBeat % 4 === 0;
       app.sound(PULSE, { volume: (0.5 + 0.5 * intensity) * (accent ? 1.2 : 0.85), when });
@@ -1164,17 +1211,23 @@ app.onUpdate((dt) => {
   }
   look.uPulse.value = tune.get('beatPulse') ? beat * (locked ? 0.1 + 0.25 * resonance : 0.04) : 0;
 
+  // The hush: through the beat before the drop, the hum and lights fall away.
+  const hushing = dropAt > 0 && tune.get('hushBeat') && now >= app.beat.timeOfBeat(dropBeat - 1);
+  hush = hushing ? Math.min(1, hush + dt * 12) : Math.max(0, hush - dt * 6);
+  const quiet = 1 - hush;
+
   // The hum: beating with how far out of true the gem is, opening up with intensity.
   const outOfTrue = 1 - THREE.MathUtils.clamp((aligned - 0.4) / (LOCK_AT - 0.4), 0, 1);
   hum.set({
+    freq: HUM_HZ * semitones(key()),
     beatHz: locked || overdrive > 0 ? 0 : HUM_MAX_BEAT * outOfTrue ** 1.5,
     cutoff: 700 + 2000 * intensity ** 2,
-    volume: tune.get('hum') ? 0.22 + 0.2 * intensity : 0,
+    volume: tune.get('hum') ? (0.22 + 0.2 * intensity) * (1 - 0.92 * hush) : 0,
   });
   look.uTime.value = time;
   const od = look.uOverdrive.value;
   cageBeams.flow.value = THREE.MathUtils.smoothstep(intensity, 0.4, 0.9);
-  for (let i = 0; i < edgeEnds.count / 2; i++) cageBeams.setStrength(i, 0.22 + 0.5 * intensity + 0.3 * od + 0.4 * flash);
+  for (let i = 0; i < edgeEnds.count / 2; i++) cageBeams.setStrength(i, (0.22 + 0.5 * intensity + 0.3 * od + 0.4 * flash) * (1 - 0.7 * hush));
   field.update(dt);
   const glowOn = tune.get('glow');
   gemHalo.visible = glowOn;
@@ -1185,16 +1238,16 @@ app.onUpdate((dt) => {
   warp.visible = backdropOn && !app.reducedMotion && od > 0.01;
   // Capped, so the glow frames the gem rather than washing over it.
   gemHalo.material.opacity = Math.min(0.4, intensity * 0.3 + od * 0.15);
-  vignette.mesh.visible = od > 0.01 || intensity > 0.5;
-  vignette.strength.value = 0.25 * THREE.MathUtils.smoothstep(intensity, 0.5, 0.9) + 0.4 * od;
-  sky.intensity = 1.4 - 0.8 * intensity;
-  sun.intensity = 1.6 - 0.8 * intensity;
+  vignette.mesh.visible = od > 0.01 || intensity > 0.5 || hush > 0;
+  vignette.strength.value = 0.25 * THREE.MathUtils.smoothstep(intensity, 0.5, 0.9) + 0.4 * od + 0.6 * hush;
+  sky.intensity = (1.4 - 0.8 * intensity) * (1 - 0.6 * hush);
+  sun.intensity = (1.6 - 0.8 * intensity) * (1 - 0.6 * hush);
   gemHalo.scale.setScalar(4 + 3 * intensity + od * 2 + look.uPulse.value * 4);
-  starMaterial.opacity = 0.12 + 0.6 * intensity;
+  starMaterial.opacity = (0.12 + 0.6 * intensity) * quiet;
   starMaterial.size = 0.5 + od * 0.6;
   stars.rotation.y += dt * (0.01 + 0.6 * od);
   stars.rotation.x += dt * 0.15 * od;
-  background.copy(COLD).lerp(WARM, intensity * 0.6).lerp(GOLD, od);
+  background.copy(COLD).lerp(WARM, intensity * 0.6).lerp(GOLD, od).multiplyScalar(1 - 0.75 * hush);
   if (tune.get('orbit') && !app.reducedMotion) rig.yaw += dt * 0.25 * od;
   // With the turnable shield on, a drag turns the shield, so the camera only zooms.
   // A drag that took hold of the shield never reaches the camera (see controls.onGrab).
@@ -1254,6 +1307,10 @@ app.onUpdate((dt) => {
   if (overdrive > 0) {
     resonanceMeter.set(overdrive / tune.get('overdrive'), `x${multiplier()} ${Math.ceil(overdrive)}s`);
     resonanceMeter.setColor('#ffd24d');
+  } else if (dropAt > 0) {
+    const beatsLeft = Math.max(0, Math.ceil(dropBeat - app.beat.beatAt(app.musicTime())));
+    resonanceMeter.set(1, beatsLeft > 0 ? `Ready ${beatsLeft}` : 'Drop');
+    resonanceMeter.setColor('#ffe066');
   } else if (encoreUntil > 0) {
     resonanceMeter.set((encoreUntil - time) / tune.get('encoreWindow'), `Catch ${Math.ceil(encoreUntil - time)}s`);
     resonanceMeter.setColor('#ff8a80');
@@ -1283,5 +1340,5 @@ app.start();
 
 // Lets a dev-server smoke test read game state from the console.
 if (import.meta.env.DEV) Object.assign(window, {
-    demo: { app, controls, rig, crystal, shield, shieldArea, save, shop, spin, tune, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time }) },
+    demo: { app, controls, rig, crystal, shield, shieldArea, save, shop, spin, tune, state: () => ({ resonance, overdrive, intensity, locked, streak, encore, encoreUntil, time, dropAt, dropBeat, hush, key: key() }) },
   });
