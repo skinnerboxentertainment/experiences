@@ -19,6 +19,7 @@ import {
 } from '../kit/index.js';
 import { Audio, vibrate, type BellTone, type Drone, type DroneSettings, type PlayOptions, type SoundName } from './audio.js';
 import { BeatClock } from './beat.js';
+import type { Resonator, ResonatorSettings } from './resonator.js';
 import { CollisionWorld } from './collision.js';
 import { CONTROL_OPTIONS, motionReduced, type ControlOptions } from './control-options.js';
 import { Controls, type ControlsConfig } from './controls.js';
@@ -303,6 +304,11 @@ export class Experience {
   /** Starts a held tone of two voices that beat against each other; glide it with `set`. */
   drone(settings: DroneSettings): Drone {
     return this.audio.drone(settings);
+  }
+
+  /** A struck body that keeps ringing, so strikes add up (see `Resonator`). */
+  resonator(settings: ResonatorSettings): Resonator {
+    return this.audio.resonator(settings);
   }
 
   /**

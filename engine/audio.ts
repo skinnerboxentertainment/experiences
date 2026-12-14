@@ -1,3 +1,4 @@
+import { Resonator, type ResonatorSettings } from './resonator.js';
 import { zzfxGenerate, type ZzfxParams } from './zzfx.js';
 
 /**
@@ -150,6 +151,7 @@ export class Audio {
   private musicBus: GainNode | null = null;
   private readonly bells = new Map<string, AudioBuffer>();
   private readonly drones = new Set<Drone>();
+  private readonly resonators = new Set<Resonator>();
   /** Recent start times per sound, to cap how many identical sounds pile up. */
   private readonly recent = new Map<ZzfxParams, number[]>();
   private readonly cache = new Map<ZzfxParams, AudioBuffer>();
@@ -193,6 +195,7 @@ export class Audio {
       this.musicBus.connect(this.master);
       this.applyLevel();
       for (const drone of this.drones) drone.attach(context, this.musicBus);
+      for (const resonator of this.resonators) resonator.attach(context, this.effects);
     }
     if (!this.hidden && this.context.state !== 'running') void this.context.resume();
     this.startScheduler();
@@ -287,6 +290,17 @@ export class Audio {
   }
 
   /**
+   * A struck body that keeps ringing on the effects volume (see `Resonator`): strike it
+   * and each strike adds to what is still sounding. It sounds once audio is unlocked.
+   */
+  resonator(settings: ResonatorSettings): Resonator {
+    const resonator = new Resonator(settings, () => this.resonators.delete(resonator));
+    this.resonators.add(resonator);
+    if (this.context && this.effects) resonator.attach(this.context, this.effects);
+    return resonator;
+  }
+
+  /**
    * Starts a held, beating tone on the music volume. It sounds once audio is unlocked,
    * glides to each new setting, and keeps going until stopped.
    */
@@ -324,6 +338,7 @@ export class Audio {
     if (this.scheduler !== null) clearInterval(this.scheduler);
     this.scheduler = null;
     for (const drone of [...this.drones]) drone.stop();
+    for (const resonator of [...this.resonators]) resonator.stop();
     void this.context?.close();
     this.context = null;
     this.master = null;

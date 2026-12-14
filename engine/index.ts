@@ -54,6 +54,15 @@ export {
   type SheetItemState,
 } from './hud.js';
 export { Particles, type BurstOptions } from './particles.js';
+export {
+  DEFAULT_MODES,
+  Resonator,
+  budgetedStrike,
+  resonatorMakeup,
+  resonatorQ,
+  type ResonatorMode,
+  type ResonatorSettings,
+} from './resonator.js';
 export { Popups, type PopupOptions } from './popups.js';
 export {
   OrbitRig,
